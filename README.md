@@ -1,0 +1,119 @@
+# VoteChain
+
+**Copyright © The Mapleseed Inc.**  
+**Author: David Harmon**
+
+VoteChain is a design for running elections on a blockchain in a way regular people can understand and check.
+
+This repository currently holds the technical proposal (`votechain-proposal.tex` / `.pdf`). The short version is below.
+
+---
+
+## What problem does this solve?
+
+In an election you need to know three simple things:
+
+1. **Is this person allowed to vote?** (Are they a legally verified citizen on the voter register?)
+2. **Did they vote only once** in this election for their state?
+3. **Can anyone check the results** without trusting a black box?
+
+VoteChain is built so the answers are yes, yes, and yes.
+
+---
+
+## The big idea in one sentence
+
+**A vote is a special digital token (like an NFT) that can only exist after an official registrar confirms you are legally registered — and anyone can look up whether you registered and whether you voted, while your actual choice stays private on the network.**
+
+---
+
+## How it works (plain English)
+
+### 1. Two kinds of computers (nodes)
+
+| Who | What they do |
+|-----|----------------|
+| **Authorized Nodes** | Run by **official election registrars**. Only they can say “this person is on the legal register” and create a voting token. They also finalize the official record. |
+| **Public Nodes** | **Anyone** can download the software, build it, and run one. These nodes copy the public record, double-check it, and answer questions like “is this person registered?” They **cannot** create fake voters. |
+
+So: **officials control who gets a ballot; the public can watch and verify.**
+
+### 2. Your vote is a Vote NFT
+
+- When a registrar verifies you, the system creates a **soulbound** vote token (it cannot be sold or given away).
+- No verification → **no token** → **no vote**.
+- You can cast that token **once**. After you vote, it is marked as cast.
+
+### 3. Anyone can check registration and turnout
+
+Using a public voter id, anyone can ask:
+
+- Was this person **registered**?  
+- Did they **vote**? (yes/no)
+
+They **cannot** see **whom** you voted for from the public network record.
+
+### 4. Voting on your device + a paper receipt
+
+- On your device (or precinct machine), your choice is **encrypted before it leaves the device**.
+- You get a **paper receipt** that shows **whom you voted for**, plus a code that ties that paper to the digital record.
+- That way you can confirm: “Yes, that’s who I meant,” while the open network still doesn’t broadcast your choice.
+
+### 5. Candidates have clear digital IDs
+
+Every candidate/option gets a **UUIDv7** id stored in an on-chain election “smart contract” (a program and data living on the ledger).
+
+- Your encrypted ballot points at that id.
+- The tally counts votes **per candidate id**.
+- You can check that your vote was counted for the **correct** candidate, not mixed up with someone else.
+
+### 6. The rules live on the blockchain
+
+Election settings, the candidate list, “who registered / who voted,” and the counting logic are stored **on the chain itself**, like a smart contract — so Public Nodes can re-run the same checks.
+
+### 7. The chain protects its own data
+
+Blocks are stored with **error-correcting codes** (extra pieces of data). If some computers fail or lose pieces, honest nodes can still rebuild and check that the chain is valid.
+
+---
+
+## What is public vs private?
+
+| Public | Private |
+|--------|---------|
+| Whether someone is registered | Whom they voted for (on the network) |
+| Whether someone voted | Your device keys and raw ID documents |
+| Candidate names and ids | — |
+| Final totals per candidate | — |
+| Paper receipt (to the voter who holds it) | Strangers reading that receipt |
+
+---
+
+## What’s in this repo right now?
+
+| File | What it is |
+|------|------------|
+| `votechain-proposal.tex` | Full technical proposal (LaTeX source) |
+| `votechain-proposal.pdf` | Same proposal as a PDF |
+| `.gitignore` | Ignores LaTeX build junk |
+
+To rebuild the PDF (needs a LaTeX install):
+
+```bash
+pdflatex votechain-proposal.tex
+pdflatex votechain-proposal.tex
+```
+
+---
+
+## What this is not (yet)
+
+- Not a finished product you can run a real election on tomorrow.
+- Not a replacement for vital records or citizenship law — registrars still decide who is legally eligible; the chain records and enforces that decision.
+- Not a crypto trading NFT — vote tokens cannot be transferred or sold.
+
+---
+
+## Remote
+
+https://github.com/TheMapleseed/VoteChain
