@@ -1,0 +1,1398 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------------------
+% Packages
+% ---------------------------------------------------------------------------
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{microtype}
+\usepackage{tikz}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usetikzlibrary{arrows.meta,calc,fit,positioning,shapes.geometric}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=blue!50!black,
+  pdfauthor={David Harmon},
+  pdfsubject={VoteChain election blockchain proposal --- Copyright The Mapleseed Inc.}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[L]{\scriptsize Copyright \copyright\ The Mapleseed Inc.}
+\fancyfoot[C]{\scriptsize David Harmon}
+\fancyfoot[R]{\scriptsize\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0.2pt}
+
+% ---------------------------------------------------------------------------
+% Theorem environments
+% ---------------------------------------------------------------------------
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{requirement}{Requirement}[section]
+\theoremstyle{plain}
+\newtheorem{property}{Property}[section]
+\newtheorem{lemma}{Lemma}[section]
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}[section]
+
+% ---------------------------------------------------------------------------
+% Macros
+% ---------------------------------------------------------------------------
+\newcommand{\VoteChain}{\textsc{VoteChain}}
+\newcommand{\Nullifier}{\mathsf{Nullifier}}
+\newcommand{\Cred}{\mathsf{Cred}}
+\newcommand{\Ballot}{\mathsf{Ballot}}
+\newcommand{\VoteNFT}{\mathsf{VoteNFT}}
+\newcommand{\pk}{\mathsf{pk}}
+\newcommand{\sk}{\mathsf{sk}}
+\newcommand{\Hash}{\mathsf{H}}
+\newcommand{\Enc}{\mathsf{Enc}}
+\newcommand{\Dec}{\mathsf{Dec}}
+\newcommand{\Sign}{\mathsf{Sign}}
+\newcommand{\Verify}{\mathsf{Verify}}
+\newcommand{\Commit}{\mathsf{Commit}}
+\newcommand{\Open}{\mathsf{Open}}
+\newcommand{\Prove}{\mathsf{Prove}}
+\newcommand{\ProofCheck}{\mathsf{Check}}
+\newcommand{\ECC}{\mathsf{ECC}}
+\newcommand{\RS}{\mathsf{RS}}
+\newcommand{\stateid}{\mathsf{state}}
+\newcommand{\election}{\mathsf{election}}
+\newcommand{\citizen}{\mathsf{citizen}}
+\newcommand{\RN}{\mathsf{RN}}
+\newcommand{\CN}{\mathsf{CN}}
+\newcommand{\PN}{\mathsf{PN}}
+\newcommand{\AN}{\mathsf{AN}}
+\newcommand{\cuid}{\mathsf{cuid}}
+\newcommand{\Contract}{\mathsf{ElectionContract}}
+
+\title{%
+  \VoteChain: Open Public Nodes, Authorized Registrars,\\
+  and Contract-Stored Vote NFTs with Paper Receipts%
+}
+\author{%
+  David Harmon\\
+  \small The Mapleseed Inc.
+}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\footnotesize
+Copyright \copyright\ \the\year\ The Mapleseed Inc.\ All rights reserved.\\
+Author: David Harmon.
+\end{center}
+\vspace{1em}
+
+\begin{abstract}
+We propose \VoteChain, a purpose-built election blockchain in which each
+vote is a soulbound non-fungible token ($\VoteNFT$) whose existence requires
+legal verification by \emph{Authorized Nodes} ($\AN$)---official election
+registrars. In parallel, \emph{Public Nodes} ($\PN$) may be set up and run
+by anyone: they replicate headers and $\ECC$ shares, serve the public
+registration/participation directory, and re-verify smart-contract state,
+but they cannot mint credentials or unilaterally finalize tallies.
+Ballots are end-to-end encrypted on the voter's device before leaving it;
+a paper receipt confirms to the voter \emph{for whom} they voted; each
+candidate is addressed by a UUIDv7 ($\cuid$) stored in an on-chain election
+smart contract so the voter can check that their encrypted ballot counted
+toward the correct candidate. Contract bytecode and election data live on
+the ledger itself. Reed--Solomon ($\ECC$) coding keeps the chain
+reconstructible under partial failure.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ===========================================================================
+\section{Introduction}
+% ===========================================================================
+
+Elections demand integrity properties that general-purpose blockchains do not
+provide by default. A voting system must answer, with cryptographic certainty:
+\begin{enumerate}[label=(\alph*)]
+  \item Was this person legally registered (a verified citizen on the roll)?
+  \item Did this registered person cast a ballot in this election for this
+        state---yes or no?
+  \item Is the chain data itself intact, reconstructible, and consistent with
+        consensus?
+  \item Does the published tally equal the set of accepted ballots?
+  \item (Privacy boundary.) The public learns registration and participation,
+        not \emph{for whom} the person voted.
+\end{enumerate}
+
+\VoteChain answers these with open infrastructure, official mint authority,
+on-device encryption, paper confirmation, and on-chain contracts:
+\begin{itemize}
+  \item \textbf{Public Nodes ($\PN$).} Anyone may build and run a node from
+        published source: sync, serve lookups, verify contracts and $\ECC$
+        shares---without mint keys or unilateral finality.
+  \item \textbf{Authorized Nodes ($\AN$).} Official election registrars (and
+        designated authorities) alone mint/revoke $\VoteNFT$s and hold BFT
+        / threshold-tally roles.
+  \item \textbf{Vote as NFT.} Soulbound token:
+        $\mathsf{ELIGIBLE}/\mathsf{CAST}/\mathsf{REVOKED}$.
+  \item \textbf{On-device E2E encryption.} Plaintext choice never leaves the
+        device; the chain stores ciphertext.
+  \item \textbf{Paper receipt.} Confirms to the voter for whom they voted,
+        bound to the on-chain cast.
+  \item \textbf{UUIDv7 candidate ids.} Each option has $\cuid$ in the
+        on-chain contract so digital tally and paper agree on whom.
+  \item \textbf{On-chain smart contracts.} Election logic and data live on
+        the ledger, as with smart contracts.
+  \item \textbf{Public directory.} Anyone checks registered? / voted? for a
+        $\mathsf{vid}$.
+\end{itemize}
+
+% ===========================================================================
+\section{Goals and Non-Goals}
+% ===========================================================================
+
+\subsection{Security and integrity goals}
+
+\begin{requirement}[Open Public Nodes]
+Anyone may obtain the reference implementation, compile it, and operate a
+Public Node ($\PN$) that replicates and verifies the canonical chain. Public
+Nodes cannot mint $\VoteNFT$s or break BFT finality.
+\end{requirement}
+
+\begin{requirement}[Authorized registrar minting]
+Only Authorized Nodes ($\AN$)---official election registrars (and election
+authorities holding designated roles)---may authorize $\VoteNFT$ mint or
+revoke after legal citizenship verification. No $\AN$ quorum attestation
+$\Rightarrow$ no token.
+\end{requirement}
+
+\begin{requirement}[Register-gated NFT existence]
+A $\VoteNFT$ may be minted or retained only for a principal who is legally
+verified on the voter register for state $S$. Non-citizens and unverified
+persons cannot possess a valid $\VoteNFT$.
+\end{requirement}
+
+\begin{requirement}[On-device end-to-end encryption]
+The voter's device encrypts the ballot (candidate $\cuid$ payload) under the
+election threshold public key before transmission. Servers and Public Nodes
+never see plaintext choices.
+\end{requirement}
+
+\begin{requirement}[Paper receipt confirmation]
+After a successful cast, the device (or precinct printer) emits a paper
+receipt stating the human-readable candidate name(s) and the bound
+$\cuid$(s), plus a commitment/tracker linking the receipt to the on-chain
+$\VoteNFT$ cast. The voter can confirm they voted for whom they intended.
+\end{requirement}
+
+\begin{requirement}[UUIDv7 candidate addressing]
+Each candidate (or ballot option) is assigned a UUIDv7 $\cuid$ stored in the
+on-chain $\Contract$. Digital tallies, encrypted ballots, and paper receipts
+all refer to the same $\cuid$, so a voter can verify their vote was counted
+toward the correct candidate.
+\end{requirement}
+
+\begin{requirement}[On-chain election contracts]
+Election logic and data---candidate table, phases, mint/cast rules, tally
+hooks---reside on the ledger as smart-contract state, auditable by every
+$\PN$ and $\AN$.
+\end{requirement}
+
+\begin{requirement}[Citizenship gate]
+Only the holder of an unrevoked, register-minted $\VoteNFT$ in state
+$\mathsf{ELIGIBLE}$ may transition that token to $\mathsf{CAST}$ (i.e.,
+submit an encrypted ballot).
+\end{requirement}
+
+\begin{requirement}[One vote per state per election]
+For fixed $(\election,\stateid)$, at most one $\VoteNFT$ exists per citizen,
+and that token may enter $\mathsf{CAST}$ at most once. Duplicate nullifiers
+or double-casts are rejected by every honest Authorized Node.
+\end{requirement}
+
+\begin{requirement}[Soulbound (non-transferable)]
+$\VoteNFT$s cannot be transferred between wallets. Ownership is fixed at
+mint to the citizen's commitment; this prevents vote markets while preserving
+the NFT uniqueness model.
+\end{requirement}
+
+\begin{requirement}[Chain validity via error correction]
+\label{req:ecc}
+Every finalized block $B$ is encoded as an $\RS[n,k]$ codeword. Any auditor
+holding at least $k$ valid shares can reconstruct $B$ uniquely, and can
+detect (and, within the code distance, correct) corrupt or missing shares.
+A block that fails $\ECC$ consistency checks is not considered part of the
+canonical chain.
+\end{requirement}
+
+\begin{requirement}[Scalability]
+Registration and consensus capacity scale horizontally: adding Registration
+Nodes increases credential throughput; adding BFT committees and Public
+Nodes increases finalization and verification throughput without weakening
+the one-vote invariant.
+\end{requirement}
+
+\begin{requirement}[Public registration verifiability]
+\label{req:pubreg}
+Given a public voter identifier $\mathsf{vid}$ for election $E$ and state
+$S$, any observer can decide---using only public chain data---whether that
+person is registered (a canonical $\VoteNFT$ was minted under valid
+$\AN$ authority and is not $\mathsf{REVOKED}$).
+\end{requirement}
+
+\begin{requirement}[Public participation verifiability]
+\label{req:pubvoted}
+Given the same $\mathsf{vid}$, any observer can decide whether that
+registered person has voted: $\mathsf{status}=\mathsf{CAST}$ (voted) versus
+$\mathsf{ELIGIBLE}$ (registered, not yet voted). Absence of a token means
+not registered (hence not voted).
+\end{requirement}
+
+\begin{requirement}[Universal verifiability]
+Any observer with public headers, $\ECC$ shares (or a reconstructed block),
+and election parameters can recompute the tally and check every accepted
+cast proof.
+\end{requirement}
+
+\begin{requirement}[Ballot secrecy (choice only)]
+Given the public ledger alone, an adversary cannot learn \emph{which
+candidate or option} a voter selected. Registration status and the binary
+fact of whether they voted are intentionally public
+(Requirements~\ref{req:pubreg}--\ref{req:pubvoted}).
+\end{requirement}
+
+\subsection{Non-goals}
+
+\VoteChain does \emph{not} purport to:
+\begin{itemize}
+  \item Replace civil registration systems; Authorized Nodes consume
+        attestations from them.
+  \item Solve remote coercion or vote buying without procedural controls.
+  \item Provide anonymous citizenship itself; citizenship is a legal status.
+\end{itemize}
+
+% ===========================================================================
+\section{Threat Model}
+\label{sec:threat}
+% ===========================================================================
+
+\subsection{Trust assumptions}
+
+\begin{enumerate}
+  \item \textbf{Authorized Nodes.} Official registrar $\AN$s correctly
+        issue and revoke credentials. A threshold $t_{\AN}$ of $\AN$
+        signatures is required for mint, revoke, and contract upgrades.
+  \item \textbf{BFT committee.} A permissioned $\AN$ subset runs BFT with
+        Byzantine threshold $f < n/3$.
+  \item \textbf{Public Nodes.} Arbitrary parties may run $\PN$s; they are
+        assumed honest for \emph{their own} verification outputs but are
+        not trusted for minting or finality.
+  \item \textbf{Availability / ECC.} At least $k$ of $n$ erasure shares
+        remain available among honest $\AN$s and volunteering $\PN$
+        archives.
+  \item \textbf{Cryptography.} Collision-resistant hashing, EUF-CMA
+        signatures, semantic security of ballot encryption, soundness and
+        zero-knowledge of the proof system, and the minimum-distance
+        properties of the Reed--Solomon code.
+\end{enumerate}
+
+\subsection{Adversary capabilities}
+
+The adversary may:
+\begin{itemize}
+  \item Control up to $f$ BFT $\AN$s and fewer than $t_{\AN}$ registrar
+        keys per jurisdiction; operate any number of malicious $\PN$s.
+  \item Drop, delay, or corrupt up to $n-k$ block shares.
+  \item Observe public ledger traffic and attempt credential forgery,
+        nullifier reuse, or share substitution.
+\end{itemize}
+
+The adversary may \emph{not}:
+\begin{itemize}
+  \item Break the underlying cryptographic primitives or the $\RS[n,k]$
+        unique-decoding radius beyond its design limits.
+  \item Obtain unrevoked credentials for non-citizens from honest $\AN$s.
+  \item Rewrite finalized headers under honest-majority BFT.
+\end{itemize}
+
+% ===========================================================================
+\section{System Overview}
+\label{sec:overview}
+% ===========================================================================
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  node distance=0.95cm and 1.15cm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=1.0cm,
+              minimum width=2.35cm, font=\small},
+  arrow/.style={-{Latex}, thick}
+]
+  \node[box, fill=blue!10] (cia) {Vital Records\\/ ID Authority};
+  \node[box, fill=cyan!12, right=of cia] (an) {Authorized\\Nodes $\AN$};
+  \node[box, fill=green!10, right=of an] (voter) {Voter Device\\E2E $+$ paper};
+  \node[box, fill=orange!12, right=of voter] (cn) {$\AN$ BFT\\finality};
+  \node[box, fill=teal!12, below=1.15cm of an] (pn) {Public Nodes $\PN$\\(anyone builds)};
+  \node[box, fill=yellow!18, below=1.15cm of voter] (nft) {Soulbound\\$\VoteNFT$};
+  \node[box, fill=red!8, below=1.2cm of cn] (ecc) {$\ECC$ $+$\\$\Contract$};
+  \node[box, fill=purple!10, left=of ecc] (tally) {Digital tally\\by $\cuid$};
+
+  \draw[arrow] (cia) -- node[above,font=\scriptsize] {citizenship} (an);
+  \draw[arrow] (an) -- node[above,font=\scriptsize] {mint auth} (cn);
+  \draw[arrow] (an) -- node[above,font=\scriptsize] {$\Cred$} (voter);
+  \draw[arrow] (voter) -- node[above,font=\scriptsize] {ciphertext} (cn);
+  \draw[arrow] (cn) -- node[right,font=\scriptsize] {mint/cast} (nft);
+  \draw[arrow] (cn) -- node[right,font=\scriptsize] {encode} (ecc);
+  \draw[arrow] (pn) -- node[left,font=\scriptsize] {verify/sync} (ecc);
+  \draw[arrow] (ecc) -- node[above,font=\scriptsize] {open} (tally);
+\end{tikzpicture}
+\caption{Authorized registrars mint; voter devices E2E-encrypt and print
+paper receipts; Public Nodes (anyone) verify; contracts and $\ECC$ live
+on-chain.}
+\label{fig:overview}
+\end{figure}
+
+\subsection{Life cycle}
+
+\begin{enumerate}
+  \item \textbf{Setup.} Deploy on-chain $\Contract$ with candidate UUIDv7
+        table; configure $\AN$ membership; publish $\PN$ software; generate
+        threshold tally keys; fix $\RS[n,k]$.
+  \item \textbf{Register $\rightarrow$ mint.} Official registrar $\AN$s
+        verify the citizen and mint a soulbound $\VoteNFT$
+        ($\mathsf{ELIGIBLE}$).
+  \item \textbf{Cast on device.} Wallet encrypts chosen $\cuid$(s) on
+        device, submits cast tx, prints paper receipt naming the
+        candidate(s).
+  \item \textbf{Finalize $+$ encode.} $\AN$ BFT committee finalizes; all
+        nodes (including $\PN$s) store/verify $\ECC$ shares and contract
+        state.
+  \item \textbf{Tally / audit.} Threshold-open ballots; aggregate by
+        $\cuid$; voters match paper receipts to on-chain trackers; $\PN$s
+        re-run contract tally checks.
+\end{enumerate}
+
+% ===========================================================================
+\section{Node Architecture}
+\label{sec:nodes}
+% ===========================================================================
+
+\VoteChain\ separates \emph{who may run software} from \emph{who holds legal
+authority}. Anyone can run verification infrastructure; only official
+registrars can create franchise.
+
+\subsection{Public Nodes ($\PN$) --- open to anyone}
+
+\begin{definition}[Public Node]
+A $\PN$ is software anyone may build from the published reference
+implementation (source, container, or reproducible binary) and operate on
+their own hardware. A Public Node:
+\begin{enumerate}
+  \item Syncs headers, $\ECC$ shares, $\VoteNFT$ state, and
+        $\Contract$ storage.
+  \item Serves $\mathsf{public\_check}$ (registered? / voted?) and contract
+        read APIs.
+  \item Re-validates cast proofs, nullifiers, $\ECC$ decode, and smart-
+        contract transitions.
+  \item May archive extra $\ECC$ shares to improve availability.
+\end{enumerate}
+A $\PN$ has \emph{no} registrar signing keys, \emph{no} tally-share keys
+unless separately and lawfully appointed, and \emph{cannot} mint or forge
+finality.
+\end{definition}
+
+\paragraph{Build and run.}
+The project publishes: (i)~edition-locked source, (ii)~reproducible build
+instructions, (iii)~genesis $\Contract$ bytecode hash, (iv)~$\AN$ public-key
+set. Operators compile locally, point at seed peers, and sync.
+
+\subsection{Authorized Nodes ($\AN$) --- official election registrars}
+
+\begin{definition}[Authorized Node]
+An $\AN$ is operated by an official election registrar (or a designated
+election authority). Authorized Nodes alone:
+\begin{enumerate}
+  \item Legally verify citizenship against the voter register.
+  \item Issue $\Cred_{C,S}$ and authorize $\VoteNFT$ mint / revoke.
+  \item Form the BFT finality committee ($n = 3f+1$) for their shard.
+  \item Hold threshold shares of the tally decryption key (where appointed).
+  \item Deploy / upgrade $\Contract$ instances under governance rules
+        encoded on-chain.
+\end{enumerate}
+\end{definition}
+
+\paragraph{Authorized quorum.}
+For state $S$, let $\mathcal{A}_S$ be the $\AN$ set. Mint, revoke, phase
+change, and contract upgrades require at least $t_{\AN}$ signatures from
+$\mathcal{A}_S$. This prevents a single compromised registrar from stuffing
+the roll.
+
+\paragraph{Role note.}
+Historically described ``Registration Nodes'' and ``Consensus Nodes'' are
+roles \emph{inside} the Authorized set: every $\AN$ may perform registration
+duties for its jurisdiction; a configured subset forms the BFT committee.
+Public Nodes never assume either privileged role.
+
+\subsection{Interaction protocol}
+
+\begin{enumerate}
+  \item $\AN \Rightarrow$ ledger: $\mathsf{MintVoteNFT}$ /
+        $\mathsf{RevokeVoteNFT}$ with $\Sigma_{\AN}$.
+  \item Voter device: on-device $\Enc_{\pk_T}(\cuid,\ldots)$; print paper
+        receipt; submit $\mathsf{CastTx}$.
+  \item $\AN$ committee: BFT commit; $\ECC$ disperse; $\Contract$ state
+        update.
+  \item $\PN$s: pull blocks/shares; verify; answer public directory queries.
+\end{enumerate}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  node distance=1.1cm and 1.6cm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=0.9cm,
+              minimum width=2.2cm, font=\small},
+  arrow/.style={-{Latex}, thick}
+]
+  \node[box, fill=cyan!12] (an1) {$\AN$ registrars\\(per state)};
+  \node[box, fill=orange!12, right=of an1] (cnshard) {$\AN$ BFT shard\\(state $S$)};
+  \node[box, fill=yellow!15, right=of cnshard] (beacon) {Beacon\\$\AN$ set};
+  \node[box, fill=teal!12, below=of an1] (pn) {$\PN$ swarm\\(anyone)};
+  \node[box, fill=red!8, below=of cnshard] (shares) {$\ECC$ $+$\\$\Contract$};
+
+  \draw[arrow] (an1) -- node[above,font=\scriptsize] {mint/roots} (cnshard);
+  \draw[arrow] (cnshard) -- node[above,font=\scriptsize] {headers} (beacon);
+  \draw[arrow] (cnshard) -- node[right,font=\scriptsize] {state} (shares);
+  \draw[arrow] (pn) -- node[above,font=\scriptsize] {sync/verify} (shares);
+\end{tikzpicture}
+\caption{Authorized registrars feed state shards; Public Nodes freely sync
+and verify contract and $\ECC$ state.}
+\label{fig:nodes}
+\end{figure}
+
+% ===========================================================================
+\section{Vote NFTs: Existence Bound to the Legal Register}
+\label{sec:votenft}
+% ===========================================================================
+
+The unit of voting in \VoteChain\ is a non-fungible token. Uniqueness,
+ownership, and lifecycle are explicit ledger objects; fungible ``vote
+credits'' are intentionally rejected.
+
+\begin{definition}[Vote NFT]
+A vote token for citizen $C$, election $E$, and state $S$ has fields:
+\begin{center}
+\begin{tabular}{@{}lp{0.58\textwidth}@{}}
+\toprule
+Field & Meaning \\
+\midrule
+$\mathsf{token\_id}$ & $\Hash(N \| E \| S)$; globally unique \\
+$\mathsf{vid}$ & Public voter id (Requirement~\ref{req:pubreg}) \\
+$\mathsf{owner\_commit}$ & Binding to the casting wallet \\
+$E$, $S$ & Election and state scope \\
+$\mathsf{status}$ & $\mathsf{ELIGIBLE}$, $\mathsf{CAST}$, or $\mathsf{REVOKED}$ \\
+$\Ballot_{\bot}$ & Empty until cast; ciphertext thereafter \\
+$N$ & Scoped nullifier \\
+$\mathsf{mint\_auth}$ & $\AN$-quorum attestation that $C$ is on the legal register for $S$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+We write $\VoteNFT_{C,E,S}$ for this object.
+\end{definition}
+
+\begin{definition}[Public voter identifier]
+$\mathsf{vid}$ is a jurisdiction-issued, election-scoped public handle for
+the person in question (e.g., voter registration number, or a
+deterministic encoding of legal name $+$ date of birth $+$ jurisdiction
+under a published directory policy). It is \emph{not} a secret. It is the
+key by which any member of the public asks: ``Is this person registered?''
+and ``Did they vote?''
+\end{definition}
+
+\begin{property}[Existence $\Leftrightarrow$ legal verification]
+\label{prop:exist}
+Honest Authorized and Public Nodes accept a $\VoteNFT$ object if and only if
+$\mathsf{mint\_auth}$ verifies under the current Authorized Node keys
+for $S$ and the referenced $\mathsf{id\_commit}$ is present in
+$\mathsf{EligibilityRoot}_S$ and absent from $\mathsf{RevocationRoot}_S$.
+Consequently: \emph{only legally verified registrants can have a vote token
+that exists on the canonical chain.}
+\end{property}
+
+\begin{property}[Status is public participation]
+\label{prop:voted}
+For any finalized $\VoteNFT$, the field $\mathsf{status}$ is public chain
+state. $\mathsf{CAST}$ means the person voted; $\mathsf{ELIGIBLE}$ means
+registered but has not voted; $\mathsf{REVOKED}$ means no longer eligible.
+The encrypted $\Ballot$ never reveals the selected option to the public.
+\end{property}
+
+\subsection{Soulbound rules}
+
+\begin{enumerate}
+  \item \textbf{No transfer.} There is no $\mathsf{Transfer}$ opcode.
+        Attempts are consensus-invalid.
+  \item \textbf{Mint only via $\AN$.} Wallets cannot self-mint. Mint
+        transactions require $\Sigma_{\AN}$ with weight $\ge t_{\AN}$.
+        Public Nodes never hold mint keys.
+  \item \textbf{One token per $(C,E,S)$.} Enforced by nullifier $N$ as
+        $\mathsf{token\_id}$ material; a second mint with the same $N$
+        fails.
+  \item \textbf{Cast once.} $\mathsf{ELIGIBLE} \rightarrow \mathsf{CAST}$
+        is irreversible for a given token; $\mathsf{CAST}$ tokens accept
+        no further ballot updates.
+  \item \textbf{Revoke burns eligibility.} Register removal moves the token
+        to $\mathsf{REVOKED}$ (or deletes it from the live set). Revoked
+        tokens cannot cast.
+\end{enumerate}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  node distance=1.5cm,
+  st/.style={draw, rounded corners=2pt, align=center, minimum width=2.3cm,
+             minimum height=0.85cm, font=\small},
+  arrow/.style={-{Latex}, thick}
+]
+  \node[st, fill=gray!12] (none) {$\emptyset$\\(no token)};
+  \node[st, fill=cyan!14, right=of none] (elig) {ELIGIBLE};
+  \node[st, fill=green!14, right=of elig] (cast) {CAST};
+  \node[st, fill=red!12, below=of elig] (rev) {REVOKED};
+
+  \draw[arrow] (none) -- node[above,font=\scriptsize] {$\AN$ mint} (elig);
+  \draw[arrow] (elig) -- node[above,font=\scriptsize] {cast $+\Ballot$} (cast);
+  \draw[arrow] (elig) -- node[right,font=\scriptsize] {$\AN$ revoke} (rev);
+\end{tikzpicture}
+\caption{$\VoteNFT$ lifecycle. Unverified applicants remain at
+$\emptyset$---no token is ever minted for them.}
+\label{fig:nft-life}
+\end{figure}
+
+\subsection{Why NFT (and why not transferable)}
+
+Non-fungibility gives each ballot a distinct audit identity (inclusion
+proofs, per-token status, per-token encrypted payload). Soulbinding
+preserves the legal rule that a franchise is personal: a vote cannot be
+traded as a collectible. The register remains the root of existence; the
+NFT is the on-chain shadow of that legal fact.
+
+% ===========================================================================
+\section{Public Verification of Registration and Voting}
+\label{sec:public-verify}
+% ===========================================================================
+
+Traditional poll books already disclose who is on the roll and who turned
+out. \VoteChain\ lifts that disclosure onto the ledger so that
+\emph{anyone}---not only election officials---can verify both facts against
+BFT-finalized, $\ECC$-protected state.
+
+\subsection{Public verification directory}
+
+\begin{definition}[Verification directory]
+For each $(E,S)$ the shard maintains a public map
+\[
+  \mathsf{Dir}_{E,S} : \mathsf{vid}
+  \mapsto
+  \{
+    \mathsf{registered},\,
+    \mathsf{voted},\,
+    \mathsf{token\_id},\,
+    \mathsf{inclusion\_proof}
+  \}.
+\]
+\end{definition}
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Lookup result & $\mathsf{registered}$ & $\mathsf{voted}$ \\
+\midrule
+No directory entry / no token & false & false \\
+$\mathsf{status}=\mathsf{ELIGIBLE}$ & true & false \\
+$\mathsf{status}=\mathsf{CAST}$ & true & true \\
+$\mathsf{status}=\mathsf{REVOKED}$ & false$^\star$ & false \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\small $^\star$Revoked principals are reported as not currently registered;
+historical mint/revoke events remain on-chain for audit.}
+
+\subsection{Anyone-can-run verification algorithm}
+
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize,keywordstyle=\bfseries,
+  morekeywords={fn,if,return,true,false,else}]
+fn public_check(vid, E, S, chain) -> {registered, voted, proof}:
+  header = latest_final_header(chain, E, S)
+  assert validate_ecc_chain(header)           // Section ECC
+  entry = directory_lookup(vid, header)
+  if entry is None:
+    return {registered: false, voted: false, proof: absence_proof}
+  nft = open_vote_nft(entry.token_id, header)
+  assert nft.vid == vid
+  assert verify_mint_auth(nft.mint_auth, S)
+  registered = (nft.status != REVOKED)
+  voted      = (nft.status == CAST)
+  // Ballot ciphertext may be present when voted; choice stays encrypted
+  return {registered, voted, proof: entry.inclusion_proof}
+\end{lstlisting}
+
+\begin{property}[Person-in-question verifiability]
+\label{prop:person}
+For any claimed person with published $\mathsf{vid}$, the output of
+$\mathsf{public\_check}$ is uniquely determined by the canonical chain.
+Forging ``registered'' requires forging $\AN$ mint authority; forging
+``voted'' requires a finalized $\mathsf{ELIGIBLE}\rightarrow\mathsf{CAST}$
+transition under honest $\AN$ quorums.
+\end{property}
+
+\subsection{What is public vs.\ what stays private}
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{@{}lp{0.55\textwidth}@{}}
+\toprule
+Publicly verifiable & Private \\
+\midrule
+Whether $\mathsf{vid}$ is registered & Civil secrets beyond directory policy
+  (e.g., SSN, full document images) \\
+Whether $\mathsf{vid}$ has voted & Network view of which $\cuid$ they chose \\
+Candidate UUIDv7 table $+$ names & --- (published in $\Contract$) \\
+Aggregate tallies by $\cuid$ & Individual plaintext on the wire \\
+Paper receipt (holder only) & Third parties reading that receipt \\
+\bottomrule
+\end{tabular}
+\caption{Privacy boundary: registration and turnout are open; choice is
+E2E-hidden on the network; paper confirms choice to the voter.}
+\label{tab:privacy-boundary}
+\end{table}
+
+\subsection{Bulk audit}
+
+Observers can also download $\mathsf{Dir}_{E,S}$ in full and recompute:
+\begin{itemize}
+  \item $|\{\mathsf{vid}:\mathsf{registered}\}|$ --- size of the live roll;
+  \item $|\{\mathsf{vid}:\mathsf{voted}\}|$ --- turnout;
+  \item equality between the number of $\mathsf{CAST}$ tokens and the number
+        of encrypted ballots entering the tally.
+\end{itemize}
+Mismatches are consensus faults or $\ECC$ reconstruction failures, not
+ambiguous paperwork.
+
+% ===========================================================================
+\section{Cryptographic Building Blocks}
+% ===========================================================================
+
+\subsection{Citizenship credential}
+
+\begin{definition}[Citizenship credential]
+\[
+  \Cred_{C,S}
+  = \bigl(
+      \mathsf{id\_commit},\;
+      \stateid,\;
+      \mathsf{attrs},\;
+      \sigma_{\AN}
+    \bigr),
+\]
+where $\mathsf{id\_commit} = \Commit(\mathsf{citizen\_id}; r)$ and
+$\sigma_{\AN}$ is a signature (or BBS$^+$ credential) under the Authorized
+Node verification key (or threshold key) for state $S$. The credential is
+the off-chain counterpart to $\mathsf{mint\_auth}$ on the $\VoteNFT$.
+\end{definition}
+
+\subsection{Nullifier (one-token / one-cast enforcement)}
+
+\begin{definition}[Scoped nullifier]
+\[
+  \Nullifier(C,E,S)
+  = \Hash\bigl(x_C \,\|\, E \,\|\, S \,\|\, \texttt{"vote"}\bigr).
+\]
+\end{definition}
+
+\begin{property}[Deterministic uniqueness]
+Collision resistance of $\Hash$ and uniqueness of $x_C$ imply that
+$\Nullifier(C,E,S)$ uniquely identifies $(C,(E,S))$. Honest $\AN$s mint at
+most one $\VoteNFT$ and accept at most one cast per nullifier.
+\end{property}
+
+\subsection{On-device end-to-end encryption}
+
+\begin{definition}[Device-sealed ballot]
+Let $\cuid^\star$ be the UUIDv7 of the selected candidate (or a vector of
+ids for multi-contest ballots). On the voter device only:
+\[
+  \Ballot = \Enc_{\pk_T}(\cuid^\star; \rho),
+\]
+with fresh randomness $\rho$. The plaintext $\cuid^\star$ is erased from
+volatile memory after encryption (best-effort secure delete). The cast
+transaction ships $\Ballot$, never $\cuid^\star$ in the clear.
+\end{definition}
+
+The accompanying ZK proof asserts: knowledge of $\Cred_{C,S}$ matching the
+token; status $\mathsf{ELIGIBLE}$; correct nullifier; register membership;
+and that $\Ballot$ encrypts some $\cuid$ present in the on-chain candidate
+table of $\Contract$ (without revealing which).
+
+\subsection{Paper receipt (whom confirmation)}
+
+\begin{definition}[Paper receipt]
+After the device obtains a cast inclusion commitment
+$\mathsf{tracker} = \Hash(\Ballot \| \rho_{\mathsf{rcpt}} \| \mathsf{token\_id})$,
+it prints (or the precinct printer prints) a paper receipt containing at
+minimum:
+\begin{itemize}
+  \item Human-readable candidate name(s) as shown on the ballot UI;
+  \item The corresponding $\cuid$(s) (UUIDv7 text form);
+  \item Election id $E$, state $S$, timestamp;
+  \item $\mathsf{tracker}$ (or a short code derived from it) linking the
+        paper artifact to the on-chain $\mathsf{CAST}$ $\VoteNFT$.
+\end{itemize}
+\end{definition}
+
+The receipt is the voter's confirmation that they voted \emph{for whom}
+they intended. Public observers still cannot read $\cuid^\star$ from the
+ledger alone; the voter who holds the paper can later ask a $\PN$ whether
+$\mathsf{tracker}$ is included and whether the opened tally bucket for that
+$\cuid$ is consistent with published proofs.
+
+\subsection{UUIDv7 candidate identifiers}
+
+\begin{definition}[Candidate id]
+Each ballot option is assigned a UUIDv7 $\cuid$ at contract deployment (or
+via an $\AN$-authorized amendment before $\texttt{OPEN}$). UUIDv7 provides
+a 128-bit unique id with an embedded Unix-epoch timestamp, so candidate
+rows are time-ordered and collision-resistant across jurisdictions.
+\end{definition}
+
+\begin{center}
+\small
+\begin{tabular}{@{}llp{0.36\textwidth}@{}}
+\toprule
+Field & Example & Role \\
+\midrule
+$\cuid$ & \texttt{0193a2c0-\ldots-f0ab10} & Primary tally key (full UUIDv7) \\
+$\mathsf{name}$ & \texttt{Ada Lovelace} & Label on UI and paper \\
+$\mathsf{contest}$ & \texttt{US-House-TX-37} & Race grouping \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Counted-for verification.}
+Internal verification values on the $\VoteNFT$ / cast record include
+$(\mathsf{tracker},\, \Commit(\cuid^\star),\, \Ballot)$. After threshold
+opening (or via designated individual-verifiability proofs), the voter
+confirms that the decrypted (or proven) $\cuid$ equals the $\cuid$ printed
+on their paper receipt---i.e., the vote was counted toward the correct
+candidate.
+
+% ===========================================================================
+\section{On-Chain Election Smart Contracts}
+\label{sec:contract}
+% ===========================================================================
+
+Election rules are not an external spreadsheet: they are \emph{ledger-
+resident programs and data}, in the same spirit as smart contracts.
+
+\begin{definition}[Election contract]
+$\Contract$ is an on-chain object. Its storage includes at least the fields
+in Table~\ref{tab:contract-fields}.
+\end{definition}
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{@{}lp{0.62\textwidth}@{}}
+\toprule
+Field & Meaning \\
+\midrule
+$\mathsf{code\_hash}$ & Hash of the contract bytecode \\
+$E$ & Election identifier \\
+$\{\stateid\}$ & Participating states / shards \\
+$\mathsf{phase}$ & $\texttt{SETUP}/\texttt{REGISTER}/\texttt{OPEN}/
+  \texttt{CLOSED}/\texttt{TALLIED}$ \\
+$\mathsf{Candidates}$ & Map $\cuid \mapsto (\mathsf{name},
+  \mathsf{contest})$; each $\cuid$ is a UUIDv7 \\
+$\pk_T$ & Threshold tally public key \\
+$t_{\AN}$ & Authorized-Node signature threshold \\
+$\RS[n,k]$ & Erasure-code parameters for this election \\
+$\mathsf{Dir}$ & Public registered / voted directory \\
+$\mathsf{NullifierSet}$ & Spent one-vote nullifiers \\
+$\mathsf{TallyBuckets}$ & Map $\cuid \mapsto \mathsf{count}$ after opening \\
+\bottomrule
+\end{tabular}
+\caption{Minimum on-chain fields of $\Contract$.}
+\label{tab:contract-fields}
+\end{table}
+
+\paragraph{What lives on-chain.}
+Beyond the fields above, the contract exposes mint / cast / revoke entry
+points (mint restricted to $\AN$), phase transitions, directory updates,
+tally-bucket increments keyed by $\cuid$, and pointers to $\ECC$
+commitments for each height.
+
+\paragraph{Deterministic execution.}
+Every $\AN$ and $\PN$ re-executes $\Contract$ transitions against the same
+block payload. Divergent results are consensus failures. Contract bytecode
+is fixed by $\mathsf{code\_hash}$ in genesis (upgrades require $\AN$
+governance threshold).
+
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize,keywordstyle=\bfseries,
+  morekeywords={fn,if,return,true,false,assert}]
+fn contract_cast(token_id, ballot, N, pi, tracker):
+  nft = storage.nfts[token_id]
+  assert storage.phase == OPEN
+  assert nft.status == ELIGIBLE
+  assert verify_cast_proof(pi, ballot, N, nft, storage.candidates)
+  // ballot encrypts some cuid in storage.candidates (ZK)
+  nft.status = CAST
+  nft.ballot = ballot
+  nft.tracker = tracker
+  storage.dir[nft.vid].voted = true
+  return true
+
+fn contract_tally_open(openings, sigma_AN):
+  assert verify_threshold(openings, sigma_AN, storage.pk_T)
+  for (token_id, cuid) in openings:
+    assert storage.nfts[token_id].status == CAST
+    assert cuid in storage.candidates
+    storage.tally[cuid] += 1
+\end{lstlisting}
+
+% ===========================================================================
+\section{Error-Correcting Chain Validation}
+\label{sec:ecc}
+% ===========================================================================
+
+Chain integrity in \VoteChain\ is not left to ``re-download from a peer and
+hope.'' Every finalized block is protected by a systematic Reed--Solomon
+code so that validity of the chain is a checkable coding-theoretic
+property.
+
+\subsection{Design goals of the $\ECC$ layer}
+
+\begin{enumerate}
+  \item \textbf{Detect} bit flips, truncated payloads, and substituted
+        fake blocks.
+  \item \textbf{Correct / reconstruct} the canonical block from any $k$
+        valid shares when up to $n-k$ shares are missing or corrupted
+        (erasure model), or up to $\lfloor (n-k)/2 \rfloor$ are
+        adversarially altered (error model with unique decoding).
+  \item \textbf{Commit} to the codeword in the block header so that BFT
+        agreement on the header implies agreement on the unique decodable
+        payload.
+\end{enumerate}
+
+\subsection{Block encoding}
+
+\begin{definition}[Block payload]
+Let $B_h$ be the logical block at height $h$:
+\begin{align*}
+B_h = \bigl(
+  &h,\;
+  \Hash(B_{h-1}),\;
+  \{\mathsf{NFTTx}_i\},\;
+  \mathsf{NullifierDelta},\;
+  \mathsf{RootUpdates},\;
+  \mathsf{timestamp}
+\bigr).
+\end{align*}
+Serialize $B_h$ into $k$ data symbols
+$(m_0,\ldots,m_{k-1})$ over a finite field $\mathbb{F}_{2^{w}}$
+(e.g., $w=16$).
+\end{definition}
+
+\begin{definition}[Reed--Solomon block code]
+Extend to an $\RS[n,k]$ codeword
+\[
+  (c_0,\ldots,c_{n-1}) = \RS_{n,k}(m_0,\ldots,m_{k-1}),
+\]
+with minimum distance $d = n-k+1$. Each BFT Authorized Node $i$ (and optional
+archival replicas) persistently stores share
+\[
+  \sigma_{h,i} = (i,\, c_i,\, \pi^{\mathsf{share}}_{h,i}),
+\]
+where $\pi^{\mathsf{share}}_{h,i}$ is an inclusion proof against the
+header's share commitment.
+\end{definition}
+
+\subsection{Header commitment}
+
+The block header committed by BFT is
+\begin{align*}
+\mathsf{Header}_h = \bigl(
+  &h,\;
+  \Hash(\mathsf{Header}_{h-1}),\;
+  \mathsf{tx\_root},\;
+  \mathsf{nullifier\_root},\;
+  \mathsf{ecc\_commitment},\;
+  \mathsf{timestamp},\;
+  \Sigma_{\AN}
+\bigr),
+\end{align*}
+where
+\[
+  \mathsf{ecc\_commitment}
+  = \Commit\bigl(c_0,\ldots,c_{n-1}\bigr)
+\]
+is a Merkle root (or KZG commitment) over the $n$ shares. Finality on
+$\mathsf{Header}_h$ therefore binds the unique $\RS$ codeword.
+
+\subsection{Validation algorithm}
+
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize,keywordstyle=\bfseries,
+  morekeywords={fn,if,return,true,false,else,for,in,assert}]
+fn validate_chain_block(header, shares) -> bool:
+  assert bft_finalized(header)
+  assert len(shares) >= k
+  for s in shares:
+    assert verify_share_proof(s, header.ecc_commitment)
+  // unique decode (erasures / errors within distance)
+  payload = rs_decode(shares, n, k)
+  if payload is None:
+    return false
+  assert hash_header_links(payload, header)
+  assert validate_all_txs(payload)          // proofs, nullifiers, roots
+  assert reencode_matches_commitment(payload, header.ecc_commitment)
+  return true
+\end{lstlisting}
+
+\begin{property}[Canonical reconstruction]
+If $\mathsf{Header}_h$ is BFT-finalized and at least $k$ correct shares are
+available, then $\mathsf{rs\_decode}$ returns the unique payload $B_h$ that
+the honest proposers encoded. Any alternate payload either fails re-encoding
+against $\mathsf{ecc\_commitment}$ or lies outside the code's unique-decoding
+radius.
+\end{property}
+
+\begin{lemma}[Corrupt-share detection]
+Under the Merkle/KZG binding of $\mathsf{ecc\_commitment}$, a share that
+does not open to the committed codeword is rejected before decoding. Under
+$\RS[n,k]$, up to $d-1 = n-k$ erasures (or $\lfloor (n-k)/2 \rfloor$
+errors) are correctable; beyond that, decoding fails closed (reject), never
+silently accepts a wrong block.
+\end{lemma}
+
+\subsection{Recommended parameters}
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{@{}llll@{}}
+\toprule
+Deployment & $n$ & $k$ & Tolerance \\
+\midrule
+State shard (small) & 16 & 10 & 6 erasures / 3 errors \\
+State shard (large) & 32 & 20 & 12 erasures / 6 errors \\
+Beacon / federal & 64 & 43 & 21 erasures / 10 errors \\
+\bottomrule
+\end{tabular}
+\caption{Example $\RS[n,k]$ parameterizations. Choose $n$ to match $\AN$
+replica count plus archival mirrors; keep $k/n \approx 2/3$ so BFT-honest
+capacity and coding threshold align.}
+\label{tab:rs}
+\end{table}
+
+\paragraph{Alignment with BFT.}
+If $n_{\AN} = 3f+1$ Authorized Nodes each store one primary share, set coding
+length $n \ge n_{AN}$ and $k \le n_{AN}-f$ so that the surviving honest
+nodes alone can reconstruct every finalized block even when $f$ Byzantine
+nodes refuse to serve shares.
+
+\subsection{Continuous chain validation}
+
+Auditors (and $\AN$s during catch-up) run:
+\begin{enumerate}
+  \item Verify the header chain:
+        $\Hash(\mathsf{Header}_{h-1})$ links and $\Sigma_{AN}$ quorum.
+  \item For each height, collect $\ge k$ shares, run
+        $\mathsf{validate\_chain\_block}$.
+  \item Replay nullifier sets and eligibility roots for monotonicity and
+        one-vote invariants.
+\end{enumerate}
+A chain is \emph{valid} iff every height passes. Failed heights are marked
+$\mathsf{UNAVAILABLE}$ or $\mathsf{CORRUPT}$ and trigger share repair
+(re-encode from reconstructed payload and redistribute).
+
+% ===========================================================================
+\section{Scalability}
+\label{sec:scale}
+% ===========================================================================
+
+\subsection{Jurisdiction sharding}
+
+$\VoteNFT$ mints, casts, and nullifiers for state $S$ are handled by shard
+$\mathcal{S}_S$. Authorized Nodes for $S$ publish roots and mint authorizations only into
+$\mathcal{S}_S$. Public Nodes scale verification capacity independently by
+voluntary replication.
+
+\subsection{Horizontal $\AN$ scale}
+
+Within a state, multiple official registrars partition citizens by county
+or load. They share a threshold issuance key or cross-sign so wallets obtain
+a single verifiable $\Cred_{C,S}$. Accumulator updates are batched.
+
+\subsection{Horizontal $\PN$ scale}
+
+Anyone can add Public Nodes. More $\PN$s improve directory query capacity,
+$\ECC$ share durability, and independent re-verification---without changing
+mint trust assumptions.
+
+\subsection{Horizontal BFT / shard scale}
+
+\begin{itemize}
+  \item \textbf{Shard-local BFT.} Each state shard runs its own $3f+1$
+        $\AN$ committee.
+  \item \textbf{Beacon chain.} A smaller federal / national $\AN$ set
+        finalizes shard headers and federal contests.
+  \item \textbf{Pipelined proposal.} HotStuff-style pipelining under load.
+  \item \textbf{Batched proof verify.} Parallel ZK verify; invalid proofs
+        never enter a proposal.
+\end{itemize}
+
+\subsection{Cross-shard one-vote}
+
+For federal contests, nullifiers use scope $\stateid=\mathsf{FED}$ and are
+checked on the beacon shard. A voter proves registration in exactly one
+state shard; the beacon rejects a second $\mathsf{FED}$ nullifier even if
+state rolls briefly conflict.
+
+\subsection{Throughput sketch}
+
+Let $V_S$ be voters in state $S$, $W$ the voting window, and $\mu$ the
+per-$\AN$ proof-verify rate. With $p$ parallel verifiers per shard,
+\[
+  \mathsf{capacity}_S \approx p \cdot \mu \cdot W.
+\]
+Provision $p$ so that $\mathsf{capacity}_S \ge V_S$ with headroom. $\ECC$
+encoding is $O(n \log n)$ per block via FFT-based RS and is dominated by
+proof verification in practice.
+
+% ===========================================================================
+\section{Ledger State Machine}
+% ===========================================================================
+
+\subsection{On-chain objects}
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{@{}llp{0.40\textwidth}@{}}
+\toprule
+Object & Writer & Purpose \\
+\midrule
+$\mathsf{ElectionParams}$ & beacon $\AN$ & schedule, candidates, $\pk_T$, $\RS$ params \\
+$\mathsf{EligibilityRoot}_S$ & $\AN$ via BFT & legal-register accumulator \\
+$\mathsf{RevocationRoot}_S$ & $\AN$ via BFT & revocations \\
+$\VoteNFT$ & $\AN$ mint / voter cast & soulbound vote token \\
+$\mathsf{Dir}_{E,S}$ & $\Contract$ (from mint/cast) & public registered / voted lookup \\
+$\mathsf{NullifierSet}_{E,S}$ & $\AN$ shard & used token / cast ids \\
+$\mathsf{CastTx}$ & voters via $\AN$ & $(\mathsf{token\_id},\Ballot,N,\pi)$ \\
+$\mathsf{Header}_h$ & $\AN$ & BFT-final digest $+$ $\ECC$ commitment \\
+$\mathsf{Share}_{h,i}$ & $\AN$ / $\PN$ archive & RS symbol for reconstruction \\
+$\Contract$ & $\AN$ deploy / all execute & election logic, $\cuid$ table, tallies \\
+$\mathsf{TallyBuckets}$ & $\Contract$ after open & counts keyed by UUIDv7 $\cuid$ \\
+$\mathsf{tracker}$ & voter device & paper$\leftrightarrow$chain cast link \\
+\bottomrule
+\end{tabular}
+\caption{Primary objects and which node class writes them.}
+\label{tab:objects}
+\end{table}
+
+\subsection{Mint validation (existence gate)}
+
+A $\mathsf{MintVoteNFT}$ is valid iff:
+\begin{enumerate}
+  \item Election $E$ is in \texttt{REGISTER} (or statute-allowed late
+        registration);
+  \item $\Sigma_{\AN}$ meets threshold $t_{\AN}$ for state $S$;
+  \item $\mathsf{id\_commit}$ $\in$ eligibility accumulator and
+        $\notin$ revocation accumulator;
+  \item $N \notin \mathsf{NullifierSet}_{E,S}$ (no prior token);
+  \item Upon acceptance, the $\VoteNFT$ is created with
+        $\mathsf{status}=\mathsf{ELIGIBLE}$.
+\end{enumerate}
+
+\subsection{Cast validation}
+
+A $\mathsf{CastTx}$ is valid iff:
+\begin{enumerate}
+  \item Election $E$ is \texttt{OPEN} for state $S$;
+  \item Token $\mathsf{token\_id}$ exists, is soulbound to the prover, and
+        has $\mathsf{status}=\mathsf{ELIGIBLE}$;
+  \item $\ProofCheck(\pi; \mathsf{EligibilityRoot}_S,
+        \mathsf{RevocationRoot}_S, \pk_T, E, S, \Ballot, N) = 1$;
+  \item Upon acceptance, set $\mathsf{status}=\mathsf{CAST}$, store
+        $\Ballot$, and mark $N$ spent for casting.
+\end{enumerate}
+
+\begin{lemma}[No phantom votes]
+Under unforgeability of $\AN$ mint authority and honest $\AN$ quorums, every
+canonical $\VoteNFT$ corresponds to a legally verified register entry. Under
+nullifier uniqueness and soulbinding, at most one $\mathsf{CAST}$ exists per
+$(C,E,S)$.
+\end{lemma}
+
+\subsection{Minimal shard runtime (pseudocode)}
+
+\begin{lstlisting}[basicstyle=\ttfamily\small,keywordstyle=\bfseries,
+  morekeywords={fn,if,return,true,false,assert}]
+fn mint_vote_nft(tx, state):
+  assert verify_rn_quorum(tx.mint_auth, tx.S)
+  assert in_register(tx.id_commit, state.elig_root[tx.S])
+  assert not in_revocation(tx.id_commit, state.rev_root[tx.S])
+  assert tx.N not in state.nullifiers[tx.E][tx.S]
+  assert tx.vid not in state.dir[tx.E][tx.S]
+  state.nullifiers[tx.E][tx.S].insert(tx.N)
+  state.nfts[tx.token_id] = VoteNFT(ELIGIBLE, tx.vid, tx)
+  // Public directory: registered, not yet voted
+  state.dir[tx.E][tx.S][tx.vid] =
+      {reg: true, voted: false, tx.token_id}
+  return true
+
+fn cast_vote(tx, state):
+  nft = state.nfts[tx.token_id]
+  assert state.phase[tx.E][tx.S] == OPEN
+  assert nft.status == ELIGIBLE
+  assert check_proof(tx.pi, tx.ballot, tx.N, nft, state.candidates)
+  // ballot is device E2E ciphertext of some cuid in contract table
+  nft.status = CAST
+  nft.ballot = tx.ballot
+  nft.tracker = tx.tracker   // binds paper receipt to this cast
+  state.dir[tx.E][tx.S][nft.vid].voted = true
+  return true
+
+fn finalize_block(payload, committee):
+  header = bft_commit(hash_links(payload), committee)
+  shares = rs_encode(payload, n, k)
+  header.ecc_commitment = merkle_root(shares)
+  disperse(shares, committee_and_archives)
+  return header
+\end{lstlisting}
+
+% ===========================================================================
+\section{Citizenship Verification Workflow}
+\label{sec:citizenship}
+% ===========================================================================
+
+\subsection{Issuance via Authorized Nodes (mint path)}
+
+\begin{enumerate}
+  \item Citizen presents government ID at an official election registrar
+        operating an $\AN$.
+  \item $\AN$ checks citizenship and registration in the authoritative
+        legal database.
+  \item If verified, $\AN$ issues $\Cred_{C,S}$ to the voting wallet.
+  \item $\AN$ quorum submits a mint through $\Contract$; the soulbound
+        token enters $\mathsf{ELIGIBLE}$.
+  \item Unverified applicants receive neither credential nor token.
+\end{enumerate}
+
+\subsection{Revocation}
+
+Death, out-of-state relocation, legal disenfranchisement, or compromise
+adds $\mathsf{id\_commit}$ to $\mathsf{RevocationRoot}_S$ and transitions
+the $\VoteNFT$ to $\mathsf{REVOKED}$ through the same $\AN$ quorum path.
+Revoked tokens cannot cast.
+
+\subsection{Cross-state double registration}
+
+A national coordination service (or beacon-scoped federal nullifiers)
+ensures a citizen cannot cast two counted ballots across conflicting state
+rolls.
+
+% ===========================================================================
+\section{Election Phases}
+% ===========================================================================
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  node distance=0.85cm,
+  phase/.style={draw, rounded corners=2pt, align=center, minimum width=1.85cm,
+                minimum height=0.75cm, font=\scriptsize},
+  arrow/.style={-{Latex}, thick}
+]
+  \node[phase, fill=gray!15] (setup) {SETUP};
+  \node[phase, fill=cyan!12, right=of setup] (reg) {REGISTER};
+  \node[phase, fill=green!12, right=of reg] (open) {OPEN};
+  \node[phase, fill=orange!15, right=of open] (close) {CLOSED};
+  \node[phase, fill=purple!12, right=of close] (tallied) {TALLIED};
+
+  \draw[arrow] (setup) -- (reg);
+  \draw[arrow] (reg) -- (open);
+  \draw[arrow] (open) -- (close);
+  \draw[arrow] (close) -- (tallied);
+\end{tikzpicture}
+\caption{Phase transitions need a beacon $\AN$ threshold. Authorized Nodes
+mint in \texttt{REGISTER}; casts occur only in \texttt{OPEN}.}
+\label{fig:phases}
+\end{figure}
+
+% ===========================================================================
+\section{Privacy, Coercion, and Auditability}
+% ===========================================================================
+
+\subsection{Public by design}
+
+Headers, $\ECC$ shares, $\Contract$ state (including candidate UUIDv7
+table), $\mathsf{Dir}_{E,S}$, registration/voted bits, $\VoteNFT$ statuses,
+and aggregate tallies by $\cuid$ are public. Anyone running a $\PN$ can
+re-verify.
+
+\subsection{Private by design (network view)}
+
+On-device E2E encryption keeps $\cuid^\star$ off the wire and off Public
+Nodes. The public ledger does not reveal for whom a $\mathsf{vid}$ voted.
+
+\subsection{Voter-held confirmation}
+
+The \emph{paper receipt} intentionally shows the voter the candidate name
+and $\cuid$ they selected, bound to $\mathsf{tracker}$. That is individual
+confirmation, not a public broadcast of choice. Voters should treat receipts
+like ballots under local custody rules (take home / deposit as statute
+requires).
+
+\subsection{Coercion note}
+
+Turnout disclosure matches poll-book practice. Paper receipts can enable
+vote buying if taken from the booth---jurisdictions may require receipts to
+remain in-precinct for audits only, while still letting the voter see the
+printout before casting is finalized (review-and-confirm flow).
+
+% ===========================================================================
+\section{Security Argument (Sketch)}
+% ===========================================================================
+
+\begin{enumerate}
+  \item \textbf{Existence.} Unforgeable $\AN$ mint authority $+$ register
+        checks $\Rightarrow$ only legally verified citizens have a
+        $\VoteNFT$.
+  \item \textbf{Open verification.} Any $\PN$ re-executes $\Contract$ and
+        $\ECC$ checks; cannot mint or finalize.
+  \item \textbf{Public registration / voted.} Directory bits match NFT
+        status for each $\mathsf{vid}$.
+  \item \textbf{E2E on device.} Plaintext $\cuid^\star$ never leaves the
+        device; ledger stores ciphertext only.
+  \item \textbf{Paper confirmation.} Receipt name$+\cuid$ binds to
+        $\mathsf{tracker}$ on the cast token.
+  \item \textbf{Correct-candidate tally.} Openings increment
+        $\mathsf{TallyBuckets}[\cuid]$; voter checks receipt $\cuid$
+        against the bucket that received their ballot.
+  \item \textbf{Uniqueness / soulbind.} One token, one cast, no transfer.
+  \item \textbf{Chain validity.} BFT $+$ $\RS[n,k]$ unique decoding.
+\end{enumerate}
+
+% ===========================================================================
+\section{Reference Architecture for a Prototype}
+% ===========================================================================
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+Layer & Technology options \\
+\midrule
+Public Nodes ($\PN$) & Open-source Rust binary; anyone builds \& syncs \\
+Authorized Nodes ($\AN$) & HSM-backed registrar mint $+$ BFT finality \\
+$\Contract$ & On-chain Wasm/Ink-style election contract \\
+$\VoteNFT$ & Soulbound mint / cast / revoke; no transfer \\
+Candidate ids & UUIDv7 $\cuid$ table in contract storage \\
+Device E2E & Threshold ElGamal encrypt of $\cuid$ on device \\
+Paper receipt & Precinct/device printer; name $+$ $\cuid$ $+$ tracker \\
+$\ECC$ & Reed--Solomon (FFT); Merkle share commits \\
+Proofs & Halo2 / Plonk cast circuits; batched verify \\
+Audit & Any $\PN$: headers $+$ $k$ shares $\rightarrow$ replay contract \\
+\bottomrule
+\end{tabular}
+\caption{Illustrative prototype stack.}
+\end{table}
+
+% ===========================================================================
+\section{Operational Considerations}
+% ===========================================================================
+
+\begin{itemize}
+  \item \textbf{Share repair.} Periodic scrub: reconstruct, re-encode,
+        refill missing shares before retention deadlines.
+  \item \textbf{Node churn.} Reassign share indices on $\AN$ membership
+        change; re-encode tip blocks under the new $n$.
+  \item \textbf{Key ceremony.} Threshold tally and $\AN$ issuance keys
+        need transparent generation and custody.
+  \item \textbf{Paper receipts.} Custody rules (take-home vs.\ precinct
+        deposit) set by statute; digital record remains authoritative for
+        the electronic tally keyed by $\cuid$.
+  \item \textbf{Public Node releases.} Reproducible builds so independent
+        parties can compile bit-identical $\PN$ binaries.
+\end{itemize}
+
+% ===========================================================================
+\section{Roadmap}
+% ===========================================================================
+
+\begin{enumerate}
+  \item Publish open $\PN$ source tree and reproducible build docs.
+  \item Specify $\AN$ mint/revoke APIs, quorum rules, and HSM profiles for
+        official registrars.
+  \item Implement on-chain $\Contract$ with UUIDv7 candidate table and
+        soulbound $\VoteNFT$ state machine.
+  \item Ship on-device E2E encrypt $+$ paper receipt printer integration
+        (name, $\cuid$, tracker).
+  \item Ship $\mathsf{Dir}_{E,S}$ / $\mathsf{public\_check}$ on every $\PN$.
+  \item Implement $\RS[n,k]$ encode/decode $+$ header $\ECC$ commitments.
+  \item Pilot: mock registrar $\AN$s, volunteer $\PN$s; assert unverified
+        applicants never receive a token; assert receipt $\cuid$ matches
+        tally bucket after opening.
+  \item Chaos test share loss; external crypto and procedural review.
+\end{enumerate}
+
+% ===========================================================================
+\section{Conclusion}
+% ===========================================================================
+
+\VoteChain\ combines open Public Nodes anyone can build, Authorized Nodes
+run by official election registrars, soulbound Vote NFTs, on-device
+end-to-end encryption, paper receipts that confirm for whom a voter voted,
+and UUIDv7 candidate identifiers stored in on-chain smart contracts so each
+ballot can be shown to have counted toward the correct candidate.
+Registration and turnout are publicly checkable; choice stays encrypted on
+the network; the ledger remains $\ECC$-reconstructible. No register entry
+means no $\VoteNFT$; no $\VoteNFT$ means no ballot.
+
+\appendix
+\section{Notation Summary}
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Symbol & Meaning \\
+\midrule
+$\PN$ & Public Node --- anyone may build and run \\
+$\AN$ & Authorized Node --- official election registrar / EA \\
+$\Contract$ & On-chain election smart contract \\
+$\cuid$ & UUIDv7 candidate (ballot-option) identifier \\
+$\VoteNFT$ & Soulbound vote token; exists only if register-verified \\
+$\mathsf{vid}$ & Public voter id for registration / voted lookups \\
+$\mathsf{Dir}_{E,S}$ & Public directory: registered? voted? \\
+$\mathsf{tracker}$ & Paper receipt $\leftrightarrow$ on-chain cast link \\
+$\RS[n,k]$ & Reed--Solomon code for chain validity \\
+$\Ballot$ & On-device E2E ciphertext of chosen $\cuid$ \\
+$\pi$ & Zero-knowledge cast proof \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Open Questions for Stakeholders}
+
+\begin{enumerate}
+  \item Which offices are designated $\AN$ operators in each state?
+  \item Paper receipt custody: voter take-home, or precinct-retained VVPAT?
+  \item Directory policy for $\mathsf{vid}$ under open-records law?
+  \item Publish participation live during voting, or only after polls close?
+\end{enumerate}
+
+\end{document}
