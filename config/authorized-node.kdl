@@ -1,0 +1,12 @@
+// VoteChain Authorized Node — official election registrar only.
+// Copyright © The Mapleseed Inc. Author: David Harmon.
+
+votechain {
+  role "authorized"
+  election "2026-general"
+  state "TX"
+  listen "127.0.0.1:7741"
+  peers {
+    peer "127.0.0.1:7740"
+  }
+}

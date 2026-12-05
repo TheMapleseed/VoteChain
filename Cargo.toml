@@ -1,0 +1,48 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/votechain-core",
+    "crates/votechain-crypto",
+    "crates/votechain-contract",
+    "crates/votechain-ecc",
+    "crates/votechain-node",
+]
+default-members = ["crates/votechain-node"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "LicenseRef-Mapleseed-Proprietary"
+authors = ["David Harmon <The Mapleseed Inc.>"]
+repository = "https://github.com/TheMapleseed/VoteChain"
+rust-version = "1.85"
+
+[workspace.dependencies]
+votechain-core = { path = "crates/votechain-core" }
+votechain-crypto = { path = "crates/votechain-crypto" }
+votechain-contract = { path = "crates/votechain-contract" }
+votechain-ecc = { path = "crates/votechain-ecc" }
+
+kdl = "6.3"
+reed-solomon-erasure = "6.0"
+serde = { version = "1.0", features = ["derive"] }
+sha2 = "0.10"
+thiserror = "2.0"
+uuid = { version = "1.19", features = ["v7", "serde"] }
+zeroize = { version = "1.8", features = ["derive"] }
+chacha20poly1305 = "0.10"
+rand_core = { version = "0.6", features = ["getrandom"] }
+clap = { version = "4.5", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+doc_markdown = "allow"
+similar_names = "allow"
+uninlined_format_args = "allow"

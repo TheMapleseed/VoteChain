@@ -91,11 +91,30 @@ Blocks are stored with **error-correcting codes** (extra pieces of data). If som
 
 ## What’s in this repo right now?
 
-| File | What it is |
+| Path | What it is |
 |------|------------|
-| `votechain-proposal.tex` | Full technical proposal (LaTeX source) |
-| `votechain-proposal.pdf` | Same proposal as a PDF |
-| `.gitignore` | Ignores LaTeX build junk |
+| `votechain-proposal.tex` / `.pdf` | Full technical proposal |
+| `crates/` | Rust foundation (edition 2024) |
+| `config/*.kdl` | Sample Public / Authorized node configs |
+| `.gitignore` | Ignores LaTeX and Rust build junk |
+
+### Rust crates
+
+| Crate | Role |
+|-------|------|
+| `votechain-core` | Vote NFT, UUIDv7 candidates, phases, ids |
+| `votechain-crypto` | Nullifiers, on-device ballot sealing |
+| `votechain-contract` | Mint / cast / revoke / public_check state machine |
+| `votechain-ecc` | Reed–Solomon block share encode/decode |
+| `votechain-node` | `votechain` binary (public or authorized) |
+
+### Build and try
+
+```bash
+cargo test --workspace
+cargo run -p votechain-node -- --config config/public-node.kdl --demo
+cargo run -p votechain-node -- --config config/authorized-node.kdl --demo
+```
 
 To rebuild the PDF (needs a LaTeX install):
 
@@ -109,6 +128,7 @@ pdflatex votechain-proposal.tex
 ## What this is not (yet)
 
 - Not a finished product you can run a real election on tomorrow.
+- Not networked BFT consensus yet (foundation is in-process contract + ECC).
 - Not a replacement for vital records or citizenship law — registrars still decide who is legally eligible; the chain records and enforces that decision.
 - Not a crypto trading NFT — vote tokens cannot be transferred or sold.
 

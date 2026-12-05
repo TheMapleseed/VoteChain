@@ -1,0 +1,12 @@
+// VoteChain Public Node — anyone may run this role.
+// Copyright © The Mapleseed Inc. Author: David Harmon.
+
+votechain {
+  role "public"
+  election "2026-general"
+  state "TX"
+  listen "127.0.0.1:7740"
+  peers {
+    peer "127.0.0.1:7741"
+  }
+}
