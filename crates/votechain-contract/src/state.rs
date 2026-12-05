@@ -13,20 +13,32 @@ use crate::{ContractError, DirectoryEntry, PublicCheck};
 
 /// Capability proving an Authorized Node approved a mint/revoke.
 ///
-/// Only code paths that hold registrar keys should construct this.
+/// Only constructed via [`AuthorizedMint::new`] with a non-empty attestation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuthorizedMint {
     /// Registrar attestation label (key id / quorum receipt).
-    pub registrar_attestation: String,
+    registrar_attestation: String,
 }
 
 impl AuthorizedMint {
     /// Create an attestation marker.
-    #[must_use]
-    pub fn new(registrar_attestation: impl Into<String>) -> Self {
-        Self {
-            registrar_attestation: registrar_attestation.into(),
+    ///
+    /// # Errors
+    /// Returns [`ContractError::UnauthorizedMint`] when the attestation is empty.
+    pub fn new(registrar_attestation: impl Into<String>) -> Result<Self, ContractError> {
+        let registrar_attestation = registrar_attestation.into();
+        if registrar_attestation.trim().is_empty() {
+            return Err(ContractError::UnauthorizedMint);
         }
+        Ok(Self {
+            registrar_attestation,
+        })
+    }
+
+    /// Borrow the attestation string.
+    #[must_use]
+    pub fn attestation(&self) -> &str {
+        &self.registrar_attestation
     }
 }
 
@@ -39,14 +51,14 @@ pub struct ElectionContract {
     pub state: StateId,
     /// Current phase.
     pub phase: ElectionPhase,
-    /// Candidate table keyed by UUIDv7.
+    /// Candidate table keyed by UUIDv7 bytes.
     pub candidates: BTreeMap<[u8; 16], Candidate>,
-    /// Live Vote NFTs by token id bytes.
-    pub nfts: BTreeMap<[u8; 32], VoteNft>,
-    /// Vid → token id bytes.
-    pub vid_index: BTreeMap<String, [u8; 32]>,
+    /// Live Vote NFTs by token id.
+    pub nfts: BTreeMap<TokenId, VoteNft>,
+    /// Vid → token id.
+    pub vid_index: BTreeMap<Vid, TokenId>,
     /// Spent nullifiers.
-    pub nullifiers: BTreeSet<[u8; 32]>,
+    pub nullifiers: BTreeSet<Nullifier>,
     /// Tally buckets after opening (cuid bytes → count).
     pub tally: BTreeMap<[u8; 16], u64>,
 }
@@ -67,11 +79,18 @@ impl ElectionContract {
         }
     }
 
-    /// Advance phase (Authorized governance).
+    /// Advance phase forward only (Authorized governance).
     ///
     /// # Errors
-    /// Currently accepts any forward step; invalid jumps return [`ContractError::WrongPhase`].
-    pub fn set_phase(&mut self, phase: ElectionPhase, _auth: &AuthorizedMint) -> Result<(), ContractError> {
+    /// Returns [`ContractError::WrongPhase`] when `phase` is not strictly later.
+    pub fn set_phase(
+        &mut self,
+        phase: ElectionPhase,
+        _auth: &AuthorizedMint,
+    ) -> Result<(), ContractError> {
+        if !self.phase.can_advance_to(phase) {
+            return Err(ContractError::WrongPhase);
+        }
         self.phase = phase;
         Ok(())
     }
@@ -100,23 +119,20 @@ impl ElectionContract {
     /// Mint a soulbound Vote NFT — Authorized Nodes only.
     ///
     /// # Errors
-    /// Unauthorized calls, wrong phase, or duplicates fail closed.
+    /// Wrong phase or duplicates fail closed.
     pub fn mint_vote_nft(
         &mut self,
-        auth: &AuthorizedMint,
+        _auth: &AuthorizedMint,
         vid: Vid,
         nullifier: Nullifier,
     ) -> Result<TokenId, ContractError> {
-        if auth.registrar_attestation.trim().is_empty() {
-            return Err(ContractError::UnauthorizedMint);
-        }
         if !self.phase.allows_mint() {
             return Err(ContractError::WrongPhase);
         }
-        if self.vid_index.contains_key(vid.as_str()) {
+        if self.vid_index.contains_key(&vid) {
             return Err(ContractError::DuplicateVid);
         }
-        if self.nullifiers.contains(nullifier.as_bytes()) {
+        if self.nullifiers.contains(&nullifier) {
             return Err(ContractError::DuplicateNullifier);
         }
 
@@ -125,25 +141,20 @@ impl ElectionContract {
             self.election.as_str(),
             self.state.as_str(),
         );
-        let vid_key = vid.as_str().to_owned();
         let nft = VoteNft::mint(
             token_id,
-            vid,
+            vid.clone(),
             self.election.clone(),
             self.state.clone(),
             nullifier,
         );
-        self.nullifiers.insert(*nullifier.as_bytes());
-        self.vid_index.insert(vid_key, *token_id.as_bytes());
-        self.nfts.insert(*token_id.as_bytes(), nft);
+        self.nullifiers.insert(nullifier);
+        self.vid_index.insert(vid, token_id);
+        self.nfts.insert(token_id, nft);
         Ok(token_id)
     }
 
     /// Cast: attach device-sealed ballot and mark CAST.
-    ///
-    /// `declared_candidate` is proven in production by ZK to be inside the
-    /// ciphertext; the foundation checks membership in the candidate table
-    /// and stores only the ciphertext on the token.
     ///
     /// # Errors
     /// Wrong phase, missing token, or unknown candidate fail closed.
@@ -161,7 +172,7 @@ impl ElectionContract {
         }
         let nft = self
             .nfts
-            .get_mut(token_id.as_bytes())
+            .get_mut(token_id)
             .ok_or(ContractError::TokenNotFound)?;
         if nft.status != VoteStatus::Eligible {
             return Err(ContractError::NotEligible);
@@ -184,7 +195,7 @@ impl ElectionContract {
     ) -> Result<(), ContractError> {
         let nft = self
             .nfts
-            .get_mut(token_id.as_bytes())
+            .get_mut(token_id)
             .ok_or(ContractError::TokenNotFound)?;
         nft.status = VoteStatus::Revoked;
         nft.ballot = None;
@@ -195,9 +206,10 @@ impl ElectionContract {
     /// Public check: registered? voted?
     #[must_use]
     pub fn public_check(&self, vid: &Vid) -> PublicCheck {
-        let status = self.vid_index.get(vid.as_str()).and_then(|tid| {
-            self.nfts.get(tid).map(|n| n.status)
-        });
+        let status = self
+            .vid_index
+            .get(vid)
+            .and_then(|tid| self.nfts.get(tid).map(|n| n.status));
         PublicCheck::from_status(status)
     }
 
@@ -209,10 +221,10 @@ impl ElectionContract {
             .filter_map(|(vid, tid)| {
                 let nft = self.nfts.get(tid)?;
                 Some(DirectoryEntry {
-                    vid: Vid::new(vid.clone()).ok()?,
+                    vid: vid.clone(),
                     registered: nft.status.is_registered(),
                     voted: nft.status.has_voted(),
-                    token_id: Some(nft.token_id),
+                    token_id: Some(*tid),
                 })
             })
             .collect()
@@ -244,7 +256,29 @@ mod tests {
     use votechain_crypto::derive_nullifier;
 
     fn auth() -> AuthorizedMint {
-        AuthorizedMint::new("registrar-quorum-1")
+        AuthorizedMint::new("registrar-quorum-1").expect("auth")
+    }
+
+    #[test]
+    fn rejects_empty_attestation() {
+        assert!(matches!(
+            AuthorizedMint::new("   "),
+            Err(ContractError::UnauthorizedMint)
+        ));
+    }
+
+    #[test]
+    fn rejects_backward_phase() {
+        let mut contract = ElectionContract::deploy(
+            ElectionId::new("e").unwrap(),
+            StateId::new("TX").unwrap(),
+        );
+        let a = auth();
+        contract.set_phase(ElectionPhase::Register, &a).unwrap();
+        assert!(matches!(
+            contract.set_phase(ElectionPhase::Setup, &a),
+            Err(ContractError::WrongPhase)
+        ));
     }
 
     #[test]
@@ -272,7 +306,6 @@ mod tests {
         assert!(check.registered);
         assert!(!check.voted);
 
-        // Unverified person: no token
         let ghost = Vid::new("TX-99999").unwrap();
         let ghost_check = contract.public_check(&ghost);
         assert!(!ghost_check.registered);
@@ -293,14 +326,5 @@ mod tests {
         let after = contract.public_check(&vid);
         assert!(after.registered);
         assert!(after.voted);
-
-        // No self-mint without auth
-        let mut c2 = ElectionContract::deploy(election, state);
-        c2.set_phase(ElectionPhase::Register, &a).unwrap();
-        let bad = AuthorizedMint::new("   ");
-        assert!(matches!(
-            c2.mint_vote_nft(&bad, Vid::new("X").unwrap(), nullifier),
-            Err(ContractError::UnauthorizedMint)
-        ));
     }
 }

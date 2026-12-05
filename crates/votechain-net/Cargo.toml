@@ -1,0 +1,21 @@
+[package]
+name = "votechain-net"
+description = "Framed TCP gossip protocol for VoteChain nodes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bincode = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+votechain-contract = { workspace = true }
+votechain-ecc = { workspace = true }
+votechain-ledger = { workspace = true }
+
+[lints]
+workspace = true

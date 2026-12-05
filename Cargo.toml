@@ -5,6 +5,8 @@ members = [
     "crates/votechain-crypto",
     "crates/votechain-contract",
     "crates/votechain-ecc",
+    "crates/votechain-ledger",
+    "crates/votechain-net",
     "crates/votechain-node",
 ]
 default-members = ["crates/votechain-node"]
@@ -22,6 +24,8 @@ votechain-core = { path = "crates/votechain-core" }
 votechain-crypto = { path = "crates/votechain-crypto" }
 votechain-contract = { path = "crates/votechain-contract" }
 votechain-ecc = { path = "crates/votechain-ecc" }
+votechain-ledger = { path = "crates/votechain-ledger" }
+votechain-net = { path = "crates/votechain-net" }
 
 kdl = "6.3"
 reed-solomon-erasure = "6.0"
@@ -33,6 +37,13 @@ zeroize = { version = "1.8", features = ["derive"] }
 chacha20poly1305 = "0.10"
 rand_core = { version = "0.6", features = ["getrandom"] }
 clap = { version = "4.5", features = ["derive"] }
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time"] }
+redb = "2.6"
+bincode = "1.3"
+ed25519-dalek = { version = "2.2", features = ["rand_core", "serde"] }
+hex = "0.4"
+serde-big-array = "0.5"
+tempfile = "3.23"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

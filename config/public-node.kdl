@@ -1,12 +1,23 @@
 // VoteChain Public Node — anyone may run this role.
 // Copyright © The Mapleseed Inc. Author: David Harmon.
+//
+// After the authorized node first starts, copy data/authorized/an.pubkey
+// into trusted_ans below (an "an-1" "<hex>").
 
 votechain {
   role "public"
   election "2026-general"
   state "TX"
   listen "127.0.0.1:7740"
+  data_dir "data/public"
+  node_id "pn-1"
+  quorum 1
   peers {
     peer "127.0.0.1:7741"
+  }
+  trusted_ans {
+    // After first AN start, paste hex from data/authorized/an.pubkey:
+    //   an "an-1" "<64-char-hex-pubkey>"
+    an "an-1" "0000000000000000000000000000000000000000000000000000000000000000"
   }
 }

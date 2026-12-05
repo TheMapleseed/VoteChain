@@ -6,7 +6,11 @@ votechain {
   election "2026-general"
   state "TX"
   listen "127.0.0.1:7741"
+  data_dir "data/authorized"
+  node_id "an-1"
+  quorum 1
   peers {
     peer "127.0.0.1:7740"
   }
+  // trusted_ans omitted: uses this node's own generated pubkey (1-of-1).
 }

@@ -8,7 +8,7 @@ use crate::CoreError;
 macro_rules! string_id {
     ($(#[$meta:meta])* $name:ident) => {
         $(#[$meta])*
-        #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
         pub struct $name(String);
 
         impl $name {
@@ -53,7 +53,7 @@ string_id!(
 );
 
 /// Deterministic one-vote / one-token nullifier bytes (32-byte digest).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Nullifier(pub [u8; 32]);
 
 impl Nullifier {
@@ -71,7 +71,7 @@ impl Nullifier {
 }
 
 /// Globally unique Vote NFT token id (hash-derived).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct TokenId(pub [u8; 32]);
 
 impl TokenId {

@@ -11,8 +11,8 @@ rust-version.workspace = true
 [dependencies]
 reed-solomon-erasure = { workspace = true }
 serde = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
-votechain-crypto = { workspace = true }
 
 [lints]
 workspace = true

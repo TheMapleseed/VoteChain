@@ -106,14 +106,27 @@ Blocks are stored with **error-correcting codes** (extra pieces of data). If som
 | `votechain-crypto` | Nullifiers, on-device ballot sealing |
 | `votechain-contract` | Mint / cast / revoke / public_check state machine |
 | `votechain-ecc` | Reed–Solomon block share encode/decode |
+| `votechain-ledger` | Blocks, AN signatures, redb chain store |
+| `votechain-net` | Length-prefixed TCP gossip / sync |
 | `votechain-node` | `votechain` binary (public or authorized) |
 
 ### Build and try
 
 ```bash
 cargo test --workspace
-cargo run -p votechain-node -- --config config/public-node.kdl --demo
+
+# In-memory smoke demo
 cargo run -p votechain-node -- --config config/authorized-node.kdl --demo
+
+# Authorized node: create genesis, mint, listen
+cargo run -p votechain-node -- --config config/authorized-node.kdl propose-genesis
+# Copy data/authorized/an.pubkey into config/public-node.kdl trusted_ans
+cargo run -p votechain-node -- --config config/authorized-node.kdl mint --vid TX-10001
+cargo run -p votechain-node -- --config config/authorized-node.kdl run
+
+# Public node (other terminal): sync + check
+cargo run -p votechain-node -- --config config/public-node.kdl run
+cargo run -p votechain-node -- --config config/public-node.kdl check --vid TX-10001
 ```
 
 To rebuild the PDF (needs a LaTeX install):
@@ -128,7 +141,7 @@ pdflatex votechain-proposal.tex
 ## What this is not (yet)
 
 - Not a finished product you can run a real election on tomorrow.
-- Not networked BFT consensus yet (foundation is in-process contract + ECC).
+- Not full HotStuff/Tendermint yet (v1 uses authorized-node signed block finality + TCP sync).
 - Not a replacement for vital records or citizenship law — registrars still decide who is legally eligible; the chain records and enforces that decision.
 - Not a crypto trading NFT — vote tokens cannot be transferred or sold.
 

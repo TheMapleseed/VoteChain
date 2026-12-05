@@ -28,9 +28,11 @@
 **/*.rs.bk
 Cargo.lock.bak
 
-# Secrets / local keys (never commit)
+# Node data / secrets (never commit)
+/data/
 *.pem
 *.key
+**/an.secret
 secrets/
 .env
 .env.*

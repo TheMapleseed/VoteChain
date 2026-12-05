@@ -13,13 +13,29 @@ name = "votechain"
 path = "src/main.rs"
 
 [dependencies]
+bincode = { workspace = true }
 clap = { workspace = true }
+hex = { workspace = true }
 kdl = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true }
 votechain-contract = { workspace = true }
 votechain-core = { workspace = true }
 votechain-crypto = { workspace = true }
 votechain-ecc = { workspace = true }
+votechain-ledger = { workspace = true }
+votechain-net = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true }
+votechain-contract = { workspace = true }
+votechain-core = { workspace = true }
+votechain-crypto = { workspace = true }
+votechain-ecc = { workspace = true }
+votechain-ledger = { workspace = true }
+votechain-net = { workspace = true }
 
 [lints]
 workspace = true

@@ -2,9 +2,20 @@
 
 use reed_solomon_erasure::galois_8::ReedSolomon;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::{EccError, RsParams};
-use votechain_crypto::digest32;
+
+fn digest32(parts: &[&[u8]]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    for part in parts {
+        hasher.update(part);
+    }
+    let out = hasher.finalize();
+    let mut bytes = [0u8; 32];
+    bytes.copy_from_slice(&out);
+    bytes
+}
 
 /// One erasure-coded share of a block.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

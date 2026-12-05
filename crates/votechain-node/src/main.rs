@@ -5,12 +5,15 @@
 #![forbid(unsafe_code)]
 
 mod config;
+mod runtime;
 
-use clap::{Parser, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum};
 use config::{NodeConfig, NodeRole};
+use runtime::NodeState;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use votechain_contract::{AuthorizedMint, ElectionContract};
+use std::sync::Arc;
+use votechain_contract::AuthorizedMint;
 use votechain_core::{
     Candidate, CandidateId, ContestId, ElectionId, ElectionPhase, StateId, Vid,
 };
@@ -18,6 +21,7 @@ use votechain_crypto::{
     derive_nullifier, open_candidate, seal_candidate, ElectionSealKey,
 };
 use votechain_ecc::{share_commitment, ErasureCodec};
+use votechain_ledger::Tx;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -37,6 +41,9 @@ struct Cli {
     /// Run an in-memory foundation smoke demo (mint → cast → ECC).
     #[arg(long)]
     demo: bool,
+
+    #[command(subcommand)]
+    command: Option<Command>,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -45,8 +52,35 @@ enum RoleArg {
     Authorized,
 }
 
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Listen, serve peers, and periodically sync.
+    Run,
+    /// Propose genesis block (SetPhase Register). Authorized only.
+    ProposeGenesis,
+    /// Public directory check for a voter id.
+    Check {
+        /// Public voter identifier.
+        #[arg(long)]
+        vid: String,
+    },
+    /// Authorized helper: mint a Vote NFT for vid (requires REGISTER phase).
+    Mint {
+        /// Public voter identifier.
+        #[arg(long)]
+        vid: String,
+        /// Citizen secret material for nullifier derivation (demo only).
+        #[arg(long, default_value = "demo-citizen-secret")]
+        secret: String,
+    },
+}
+
 fn main() -> ExitCode {
-    match run() {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    match rt.block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("votechain: {err}");
@@ -55,7 +89,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<(), Box<dyn std::error::Error>> {
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     let mut cfg = NodeConfig::load(&cli.config)?;
     if let Some(role) = cli.role {
@@ -71,37 +105,57 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     println!("  election  : {}", cfg.election);
     println!("  state     : {}", cfg.state);
     println!("  listen    : {}", cfg.listen);
+    println!("  data_dir  : {}", cfg.data_dir.display());
     println!("  peers     : {}", cfg.peers.len());
 
-    match cfg.role {
-        NodeRole::Public => {
-            println!(
-                "  mode      : public verifier (no mint keys; sync/verify only)"
-            );
-        }
-        NodeRole::Authorized => {
-            println!(
-                "  mode      : authorized registrar (mint/revoke + BFT duties)"
-            );
-        }
-    }
-
     if cli.demo {
-        run_demo(&cfg)?;
-    } else {
-        println!("Ready. Pass --demo for an in-memory foundation walkthrough.");
-        println!("Networking / BFT consensus wiring comes next.");
+        return run_demo(&cfg);
     }
 
-    Ok(())
+    match cli.command {
+        None => {
+            println!("Commands: run | propose-genesis | check --vid ID | mint --vid ID");
+            println!("Or pass --demo for an in-memory foundation walkthrough.");
+            Ok(())
+        }
+        Some(Command::Run) => {
+            let state = Arc::new(NodeState::open(cfg)?);
+            state.run().await
+        }
+        Some(Command::ProposeGenesis) => {
+            let state = NodeState::open(cfg)?;
+            let height = state.propose_genesis().await?;
+            println!("proposed genesis at height {height}");
+            Ok(())
+        }
+        Some(Command::Check { vid }) => {
+            let state = NodeState::open(cfg)?;
+            state.check_vid(&vid).await
+        }
+        Some(Command::Mint { vid, secret }) => {
+            let state = NodeState::open(cfg)?;
+            let election = ElectionId::new(&state.cfg.election)?;
+            let st = StateId::new(&state.cfg.state)?;
+            let nullifier = derive_nullifier(secret.as_bytes(), &election, &st);
+            let height = state
+                .propose_txs(vec![Tx::MintVoteNft {
+                    vid: Vid::new(vid.clone())?,
+                    nullifier,
+                    attestation: format!("mint:{}", state.cfg.node_id),
+                }])
+                .await?;
+            println!("minted {vid} in block {height}");
+            Ok(())
+        }
+    }
 }
 
 fn run_demo(cfg: &NodeConfig) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n--- foundation demo ---");
     let election = ElectionId::new(&cfg.election)?;
     let state = StateId::new(&cfg.state)?;
-    let mut contract = ElectionContract::deploy(election.clone(), state.clone());
-    let auth = AuthorizedMint::new("demo-registrar-quorum");
+    let mut contract = votechain_contract::ElectionContract::deploy(election.clone(), state.clone());
+    let auth = AuthorizedMint::new("demo-registrar-quorum")?;
 
     contract.set_phase(ElectionPhase::Register, &auth)?;
     let cuid = CandidateId::generate();
@@ -148,7 +202,6 @@ fn run_demo(cfg: &NodeConfig) -> Result<(), Box<dyn std::error::Error>> {
     let block = format!("demo-block:{vid}:{tracker:?}").into_bytes();
     let shares = codec.encode(&block)?;
     let commitment = share_commitment(&shares);
-    // Drop 6 shares (within RS[16,10] erasure tolerance).
     let kept: Vec<_> = shares.into_iter().filter(|s| s.index >= 6).collect();
     let recovered = codec.decode(&kept)?;
     assert_eq!(recovered, block);
