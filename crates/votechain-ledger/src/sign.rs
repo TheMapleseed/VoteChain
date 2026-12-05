@@ -1,6 +1,6 @@
 //! Authorized-node block signatures (ed25519).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use rand_core::OsRng;
@@ -83,7 +83,7 @@ pub struct AnSignature {
 #[derive(Clone, Debug, Default)]
 pub struct AnVerifier {
     /// node_id → public key
-    keys: Vec<(String, [u8; 32])>,
+    keys: HashMap<String, [u8; 32]>,
     /// Required distinct valid signatures.
     quorum: usize,
 }
@@ -93,7 +93,7 @@ impl AnVerifier {
     #[must_use]
     pub fn new(quorum: usize, keys: Vec<(String, [u8; 32])>) -> Self {
         Self {
-            keys,
+            keys: keys.into_iter().collect(),
             quorum: quorum.max(1),
         }
     }
@@ -113,13 +113,12 @@ impl AnVerifier {
             if !seen.insert(sig.node_id.as_str()) {
                 continue;
             }
-            let trusted = self
-                .keys
-                .iter()
-                .find(|(id, pk)| id == &sig.node_id && *pk == sig.public_key);
-            let Some((_, pk)) = trusted else {
+            let Some(pk) = self.keys.get(&sig.node_id) else {
                 continue;
             };
+            if *pk != sig.public_key {
+                continue;
+            }
             let vk = VerifyingKey::from_bytes(pk).map_err(|e| {
                 LedgerError::Validation(format!("bad public key for {}: {e}", sig.node_id))
             })?;

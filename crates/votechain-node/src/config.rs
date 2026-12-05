@@ -5,6 +5,7 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
+use zeroize::Zeroize;
 
 /// Node operating role.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,26 +38,17 @@ impl NodeRole {
 /// Loaded node configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NodeConfig {
-    /// Public or authorized.
-    pub role: NodeRole,
-    /// Election id string.
-    pub election: String,
-    /// State / shard id.
-    pub state: String,
-    /// Listen address.
-    pub listen: String,
-    /// Peer addresses.
-    pub peers: Vec<String>,
-    /// On-disk data directory.
-    pub data_dir: PathBuf,
-    /// AN signature quorum threshold.
-    pub quorum: usize,
-    /// Local node id (for AN signing).
-    pub node_id: String,
-    /// Optional hex-encoded ed25519 secret (32 bytes); generated if absent.
-    pub an_secret_hex: Option<String>,
-    /// Trusted AN verifying keys: (node_id, pubkey hex).
-    pub trusted_ans: Vec<(String, String)>,
+    role: NodeRole,
+    election: String,
+    state: String,
+    listen: String,
+    peers: Vec<String>,
+    data_dir: PathBuf,
+    quorum: usize,
+    node_id: String,
+    /// Cleared after key material is loaded into `AnKeypair`.
+    an_secret_hex: Option<String>,
+    trusted_ans: Vec<(String, String)>,
 }
 
 /// Config load errors.
@@ -158,6 +150,79 @@ impl NodeConfig {
             trusted_ans,
         })
     }
+
+    /// Operating role.
+    #[must_use]
+    pub const fn role(&self) -> NodeRole {
+        self.role
+    }
+
+    /// Override role (CLI flag).
+    pub fn set_role(&mut self, role: NodeRole) {
+        self.role = role;
+    }
+
+    /// Election id string.
+    #[must_use]
+    pub fn election(&self) -> &str {
+        &self.election
+    }
+
+    /// State / shard id.
+    #[must_use]
+    pub fn state(&self) -> &str {
+        &self.state
+    }
+
+    /// Listen address.
+    #[must_use]
+    pub fn listen(&self) -> &str {
+        &self.listen
+    }
+
+    /// Peer addresses.
+    #[must_use]
+    pub fn peers(&self) -> &[String] {
+        &self.peers
+    }
+
+    /// On-disk data directory.
+    #[must_use]
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// AN signature quorum threshold.
+    #[must_use]
+    pub const fn quorum(&self) -> usize {
+        self.quorum
+    }
+
+    /// Local node id.
+    #[must_use]
+    pub fn node_id(&self) -> &str {
+        &self.node_id
+    }
+
+    /// Optional hex signing seed (present only until [`Self::clear_an_secret`]).
+    #[must_use]
+    pub(crate) fn an_secret_hex(&self) -> Option<&str> {
+        self.an_secret_hex.as_deref()
+    }
+
+    /// Trusted AN verifying keys: (node_id, pubkey hex).
+    #[must_use]
+    pub fn trusted_ans(&self) -> &[(String, String)] {
+        &self.trusted_ans
+    }
+
+    /// Zeroize and drop any in-memory hex signing seed.
+    pub(crate) fn clear_an_secret(&mut self) {
+        if let Some(ref mut secret) = self.an_secret_hex {
+            secret.zeroize();
+        }
+        self.an_secret_hex = None;
+    }
 }
 
 fn string_entry(children: &KdlDocument, name: &'static str) -> Result<String, ConfigError> {
@@ -239,9 +304,9 @@ votechain {
 }
 "#;
         let cfg = NodeConfig::parse(text).expect("parse");
-        assert_eq!(cfg.role, NodeRole::Authorized);
-        assert_eq!(cfg.quorum, 1);
-        assert_eq!(cfg.node_id, "an-1");
-        assert_eq!(cfg.trusted_ans.len(), 1);
+        assert_eq!(cfg.role(), NodeRole::Authorized);
+        assert_eq!(cfg.quorum(), 1);
+        assert_eq!(cfg.node_id(), "an-1");
+        assert_eq!(cfg.trusted_ans().len(), 1);
     }
 }

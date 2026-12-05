@@ -43,6 +43,12 @@ impl ElectionSealKey {
     pub const fn from_bytes(key: [u8; 32]) -> Self {
         Self { key }
     }
+
+    /// Borrow the raw key bytes (dev / prototype persistence only).
+    #[must_use]
+    pub const fn as_bytes(&self) -> &[u8; 32] {
+        &self.key
+    }
 }
 
 /// Sealed ballot ready for chain submission.

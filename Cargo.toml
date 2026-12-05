@@ -6,6 +6,7 @@ members = [
     "crates/votechain-contract",
     "crates/votechain-ecc",
     "crates/votechain-ledger",
+    "crates/votechain-tunnel",
     "crates/votechain-net",
     "crates/votechain-node",
 ]
@@ -25,7 +26,12 @@ votechain-crypto = { path = "crates/votechain-crypto" }
 votechain-contract = { path = "crates/votechain-contract" }
 votechain-ecc = { path = "crates/votechain-ecc" }
 votechain-ledger = { path = "crates/votechain-ledger" }
+votechain-tunnel = { path = "crates/votechain-tunnel" }
 votechain-net = { path = "crates/votechain-net" }
+
+fips203 = { version = "0.5", default-features = false, features = ["default-rng", "ml-kem-768"] }
+hkdf = "0.12"
+x25519-dalek = { version = "2.0.1", features = ["static_secrets"] }
 
 kdl = "6.3"
 reed-solomon-erasure = "6.0"

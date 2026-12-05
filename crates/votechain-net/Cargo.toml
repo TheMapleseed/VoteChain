@@ -16,6 +16,7 @@ tokio = { workspace = true }
 votechain-contract = { workspace = true }
 votechain-ecc = { workspace = true }
 votechain-ledger = { workspace = true }
+votechain-tunnel = { workspace = true }
 
 [lints]
 workspace = true

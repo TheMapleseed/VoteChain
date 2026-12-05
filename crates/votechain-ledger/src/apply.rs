@@ -26,14 +26,14 @@ fn apply_tx(contract: &mut ElectionContract, tx: &Tx) -> Result<(), LedgerError>
             phase,
             attestation,
         } => {
-            let auth = AuthorizedMint::new(attestation.clone())?;
+            let auth = AuthorizedMint::new(attestation.as_str())?;
             contract.set_phase(*phase, &auth)?;
         }
         Tx::AddCandidate {
             candidate,
             attestation,
         } => {
-            let auth = AuthorizedMint::new(attestation.clone())?;
+            let auth = AuthorizedMint::new(attestation.as_str())?;
             contract.add_candidate(candidate.clone(), &auth)?;
         }
         Tx::MintVoteNft {
@@ -41,7 +41,7 @@ fn apply_tx(contract: &mut ElectionContract, tx: &Tx) -> Result<(), LedgerError>
             nullifier,
             attestation,
         } => {
-            let auth = AuthorizedMint::new(attestation.clone())?;
+            let auth = AuthorizedMint::new(attestation.as_str())?;
             contract.mint_vote_nft(&auth, vid.clone(), *nullifier)?;
         }
         Tx::CastVote {
@@ -55,7 +55,7 @@ fn apply_tx(contract: &mut ElectionContract, tx: &Tx) -> Result<(), LedgerError>
             token_id,
             attestation,
         } => {
-            let auth = AuthorizedMint::new(attestation.clone())?;
+            let auth = AuthorizedMint::new(attestation.as_str())?;
             contract.revoke(&auth, token_id)?;
         }
     }

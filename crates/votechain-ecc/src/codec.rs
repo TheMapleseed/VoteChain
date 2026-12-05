@@ -121,12 +121,44 @@ impl ErasureCodec {
             }
             slots[share.index] = Some(share.data.clone());
         }
-        self.rs
-            .reconstruct(&mut slots)
+        Self::finish_decode(&self.rs, &self.params, slots)
+    }
+
+    /// Reconstruct from owned shares, moving shard bytes (no per-share clone).
+    ///
+    /// # Errors
+    /// Fails when fewer than `k` shares are supplied or decode fails.
+    pub fn decode_owned(&self, shares: Vec<BlockShare>) -> Result<Vec<u8>, EccError> {
+        if shares.len() < self.params.k {
+            return Err(EccError::InsufficientShares {
+                needed: self.params.k,
+                have: shares.len(),
+            });
+        }
+        let shard_len = shares.first().map_or(0, |s| s.data.len());
+        if shard_len == 0 {
+            return Err(EccError::Decode("empty share".into()));
+        }
+        let mut slots: Vec<Option<Vec<u8>>> = vec![None; self.params.n];
+        for share in shares {
+            if share.index >= self.params.n || share.data.len() != shard_len {
+                return Err(EccError::Decode("share index or length mismatch".into()));
+            }
+            slots[share.index] = Some(share.data);
+        }
+        Self::finish_decode(&self.rs, &self.params, slots)
+    }
+
+    fn finish_decode(
+        rs: &ReedSolomon,
+        params: &RsParams,
+        mut slots: Vec<Option<Vec<u8>>>,
+    ) -> Result<Vec<u8>, EccError> {
+        rs.reconstruct(&mut slots)
             .map_err(|e| EccError::Decode(e.to_string()))?;
 
         let mut data_region = Vec::new();
-        for slot in slots.iter().take(self.params.k) {
+        for slot in slots.iter().take(params.k) {
             let shard = slot
                 .as_ref()
                 .ok_or_else(|| EccError::Decode("missing data shard after reconstruct".into()))?;
